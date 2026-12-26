@@ -278,7 +278,7 @@ route_rule_list({})
 
 Meddle 提供了强大的插件系统，允许开发者扩展代理功能。
 
-> **安全提示**：自定义插件当前通过 Node.js `require()` 在宿主进程内直接加载，**拥有完整的本机进程权限**（`manifest.permissions` 尚未实现运行时沙箱隔离）。请勿加载来源不可信的插件代码。
+> **安全提示**：自定义插件当前通过 Node.js `require()` 在宿主进程内直接加载，属于同进程隔离（V1 能力 API 门禁，非 OS/VM 沙箱）。`setTarget`、`respond`、`config.*`、`store.*` 等能力 API 已在运行时按 `manifest.permissions` 校验并记录审计日志（可通过 `MEDDLE_PLUGIN_PERMISSION_MODE` 切换 `enforce` / `audit` / `off`），但仍请勿加载来源不可信的插件代码。
 
 ### AI 辅助插件开发 ✨ 新功能
 
@@ -324,6 +324,7 @@ Meddle 提供了强大的插件系统，允许开发者扩展代理功能。
 | `MEDDLE_ENABLE_BUILTIN_ROUTER` | 启用内置路由插件 | `true` |
 | `MEDDLE_ENABLE_BUILTIN_LOGGER` | 启用内置日志插件 | `true` |
 | `MEDDLE_ENABLE_BUILTIN_MOCK` | 启用内置 Mock 插件 | `false` |
+| `MEDDLE_PLUGIN_PERMISSION_MODE` | 插件能力权限门禁模式（enforce/audit/off） | `enforce` |
 | `PORT` | Web 界面端口 | `8989` |
 | `MEDDLE_REMOTE` | 允许局域网设备连接代理 | `false` |
 | `MEDDLE_REMOTE_TOKEN` | 远程代理认证口令，用户名固定为 `meddle` | 空 |

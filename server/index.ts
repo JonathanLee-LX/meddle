@@ -112,6 +112,7 @@ export interface ServerContext {
     }
     hookDispatcher: {
         getPluginStats?: () => Record<string, unknown>
+        getPermissionAuditSummary?: () => unknown
     }
     settingsPath: string
     meddleDir: string

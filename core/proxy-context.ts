@@ -2,6 +2,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { createPipeline, normalizeMode } from './pipeline'
 import { PluginManager, HookDispatcher } from './plugin-runtime'
+import { createPermissionGuard, parsePermissionMode } from './permission-guard'
 import { createShadowCompareTracker } from './shadow-compare'
 import { createOnModeGate, parseHostAllowlist } from './on-mode-gate'
 import { createPipelineGate } from './pipeline-gate'
@@ -111,7 +112,11 @@ function readDetailBodyKB(filePath: string): number | null {
 }
 
 const pluginManager = new PluginManager({ logger: console })
-const hookDispatcher = new HookDispatcher(pluginManager, { logger: console })
+const permissionGuard = createPermissionGuard({
+    mode: parsePermissionMode(process.env.MEDDLE_PLUGIN_PERMISSION_MODE),
+    logger: console,
+})
+const hookDispatcher = new HookDispatcher(pluginManager, { logger: console, permissionGuard })
 const requestPipeline = createPipeline({
     mode: INITIAL_PLUGIN_MODE,
     pluginManager,
@@ -153,6 +158,7 @@ export function createProxyContext(): ProxyContext {
 
         pluginManager,
         hookDispatcher,
+        permissionGuard,
         requestPipeline,
         builtinLoggerPlugin,
         shadowCompareTracker,

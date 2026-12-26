@@ -207,6 +207,8 @@ export interface HookDispatcherOptions {
     syncBlockThresholdMs?: number;
     /** Degrade a plugin (skip future hooks) after N consecutive timeouts. */
     timeoutDegradeAfter?: number;
+    /** Optional ADR-002 capability permission guard shared with plugin contexts. */
+    permissionGuard?: any;
 }
 
 export interface HookDispatchOptions {
@@ -591,6 +593,7 @@ export interface ProxyContext {
 
     pluginManager: any;
     hookDispatcher: any;
+    permissionGuard?: any;
     requestPipeline: Pipeline;
     builtinLoggerPlugin: Plugin;
     shadowCompareTracker: any;

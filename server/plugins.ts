@@ -993,6 +993,9 @@ export function registerPluginsRoutes(app: Application, ctx: ServerContext): voi
         res.write(JSON.stringify({
             mode: ctx.requestPipeline.mode,
             ...health,
+            permissionAudit: ctx.hookDispatcher.getPermissionAuditSummary
+                ? ctx.hookDispatcher.getPermissionAuditSummary()
+                : null,
         }))
         res.end()
     })
