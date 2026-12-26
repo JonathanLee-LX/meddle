@@ -136,10 +136,15 @@ function App() {
   const fetchPlugins = store.fetchPlugins
   const navigate = useNavigate()
   const location = useLocation()
+  const [pausedRecords, setPausedRecords] = useState<ProxyRecord[] | null>(null)
+  const recording = pausedRecords === null
+  const activeRecords = pausedRecords ?? store.records
+  const toggleRecording = useCallback(() => {
+    setPausedRecords((current) => (current === null ? store.records : null))
+  }, [store.records])
   const { filterText, setFilterText, resourceTypeFilter, setResourceTypeFilter, clientSourceFilter, setClientSourceFilter, filteredRecords } = useFuzzyFilter(
-    store.records,
+    activeRecords,
   )
-  const [recording, setRecording] = useState(true)
   const [autoScroll, setAutoScroll] = useState(true)
   const [clearLogsOpen, setClearLogsOpen] = useState(false)
 
@@ -326,7 +331,7 @@ function App() {
           title: recording ? '暂停记录日志' : '恢复记录日志',
           section: '日志',
           icon: recording ? Pause : Play,
-          run: () => setRecording((value) => !value),
+          run: toggleRecording,
         },
         {
           id: 'logs.clear',
@@ -750,7 +755,7 @@ function App() {
         },
       ]
     },
-    [autoScroll, handleReplay, navigate, recording, setClearLogsOpen, setResourceTypeFilter, store],
+    [autoScroll, handleReplay, navigate, recording, setClearLogsOpen, setResourceTypeFilter, store, toggleRecording],
   )
 
   const renderPanel = useCallback(
@@ -908,8 +913,8 @@ function App() {
     [handleCreateMockFromLog, handleJumpToRule, handleReplay, navigate, store],
   )
 
-  // When paused, keep a snapshot of records
-  const displayRecords = recording ? filteredRecords : filteredRecords
+  // When paused, show the frozen snapshot while allowing filtering over it.
+  const displayRecords = filteredRecords
 
   // 页面加载时获取插件列表（仅用于显示第三方插件）
   useEffect(() => {
@@ -957,11 +962,11 @@ function App() {
                         setResourceTypeFilter={setResourceTypeFilter}
                         clientSourceFilter={clientSourceFilter}
                         setClientSourceFilter={setClientSourceFilter}
-                        totalCount={store.records.length}
+                        totalCount={activeRecords.length}
                         filteredCount={filteredRecords.length}
                         onClear={() => setClearLogsOpen(true)}
                         recording={recording}
-                        onToggleRecording={() => setRecording((r) => !r)}
+                        onToggleRecording={toggleRecording}
                       />
                     </div>
                     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -1108,6 +1113,7 @@ function App() {
         confirmLabel="清空"
         onConfirm={() => {
           store.clearRecords()
+          setPausedRecords((current) => (current === null ? null : []))
         }}
       />
     </GlobalPanelProvider>
