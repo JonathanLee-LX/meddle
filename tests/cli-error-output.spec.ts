@@ -29,7 +29,7 @@ function runCli(args: string[]): Promise<{ code: number | null; stdout: string; 
       try { child.kill('SIGTERM') } catch (_) {}
       reject(new Error(`cli timed out: ${args.join(' ')}`))
     }, 12000)
-    child.on('exit', (code) => {
+    child.on('close', (code) => {
       clearTimeout(guard)
       rmSync(home, { recursive: true, force: true })
       resolve({ code, stdout, stderr })

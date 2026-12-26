@@ -138,7 +138,7 @@ function runCli(args: string[], home: string): Promise<{ code: number | null; st
         child.stderr.on('data', (d) => { stderr += d.toString() })
         child.on('error', reject)
         const guard = setTimeout(() => { child.kill('SIGTERM'); reject(new Error('cli timed out')) }, 12_000)
-        child.on('exit', (code) => { clearTimeout(guard); resolve({ code, stdout, stderr }) })
+        child.on('close', (code) => { clearTimeout(guard); resolve({ code, stdout, stderr }) })
     })
 }
 

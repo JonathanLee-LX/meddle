@@ -78,7 +78,7 @@ describe('bin/main.js — env dispatch end-to-end (real spawn, node context)', (
             child.stdout?.on('data', (d) => { out += d.toString() })
             child.on('error', reject)
             const guard = setTimeout(() => { try { child.kill('SIGTERM') } catch (_) {} reject(new Error('version did not exit')) }, 8000)
-            child.on('exit', (code) => {
+            child.on('close', (code) => {
                 clearTimeout(guard)
                 try {
                     expect(code).toBe(0)

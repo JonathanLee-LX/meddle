@@ -81,21 +81,18 @@ async function reservePort(): Promise<number> {
 
 async function waitForPort(port: number, child: ChildProcessWithoutNullStreams, output: string[]): Promise<void> {
     const deadline = Date.now() + 15_000
+    const readyUrl = `http://127.0.0.1:${port}/api/mocks`
     while (Date.now() < deadline) {
         if (child.exitCode !== null) {
             throw new Error(`代理进程提前退出: ${output.join('')}`)
         }
 
-        const connected = await new Promise<boolean>((resolvePromise) => {
-            const socket = netConnect({ host: '127.0.0.1', port })
-            const finish = (value: boolean) => {
-                socket.destroy()
-                resolvePromise(value)
-            }
-            socket.once('connect', () => finish(true))
-            socket.once('error', () => finish(false))
-        })
-        if (connected) return
+        try {
+            // Probe HTTP rather than raw TCP so we do not falsely match portfinder's
+            // transient bind/close check before proxyServer.listen(port) completes.
+            const res = await fetch(readyUrl)
+            if (res.ok) return
+        } catch { /* proxy not listening yet */ }
         await delay(50)
     }
 
@@ -117,6 +114,7 @@ function startHttpProxyRequest(targetUrl: string, state: StreamState): HttpProxy
         resolveComplete = resolvePromise
         rejectComplete = rejectPromise
     })
+    complete.catch(() => {})
 
     const request = httpRequest({
         host: '127.0.0.1',
@@ -204,6 +202,7 @@ function startRawHttpRequest(socket: TLSSocket, path: string): Promise<{ firstCh
         resolveComplete = resolvePromise
         rejectComplete = rejectPromise
     })
+    complete.catch(() => {})
 
     const finish = () => {
         const body = Buffer.concat(bodyChunks)
