@@ -119,7 +119,7 @@ meddle --remote --remote-token "change-me"
 
 iOS 安装证书后，还需前往“设置 → 通用 → 关于本机 → 证书信任设置”开启完全信任。Android 应用是否信任用户证书取决于应用配置；使用证书锁定的 App 无法解密 HTTPS 流量。
 
-远程模式只允许局域网私有地址接入，且远程设备不能访问管理 API。默认会解密 HTTPS；如只需普通隧道代理，可使用：
+远程模式仅允许局域网私有地址接入；启用 `--remote` 后，局域网设备可以访问 Web 管理界面、REST API 和 `/ws` 日志推送（非回环请求同时受跨源校验保护）。**在共享局域网中使用时，务必通过 `--remote-token`（或 `MEDDLE_REMOTE_TOKEN`）启用认证**（支持 Basic 用户名 `meddle` 或 Bearer Token，浏览器访问管理界面会收到 `WWW-Authenticate: Basic` 登录挑战）。默认会解密 HTTPS；如只需普通隧道代理，可使用：
 
 ```bash
 meddle --remote --no-intercept-https
@@ -264,7 +264,7 @@ route_rule_add({ session: "my-project-1718283600", ruleFile: "dev", pattern: "..
 route_rule_list({})
 ```
 
-**兼容性**：不设置 `--session` 或 `MEDDLE_HOME` 环境变量时，行为与之前完全一致，所有配置仍在 `~/.meddle/` 下。详见 [多 Session 隔离设计文档](./docs/proposals/multi-session-isolation.md)。
+**兼容性**：不设置 `--session` 或 `MEDDLE_HOME` 环境变量时，行为与之前完全一致，所有配置仍在 `~/.meddle/` 下。CLI 用法详见 [CLI Reference](./docs/CLI_REFERENCE.md)。
 
 ## 文档
 
@@ -273,11 +273,12 @@ route_rule_list({})
 - [API Reference](./docs/API_REFERENCE.md) - HTTP API 完整文档
 - [请求来源应用识别](./docs/APPLICATION_IDENTITY.md) - 本机进程识别、远程 UA 推断与限制
 - [文档索引](./docs/DOCS_INDEX.md) - 了解所有可用文档
-- [Mock 优化指南](./MOCK_OPTIMIZATION_SUMMARY.md) - Mock 功能优化说明
 
 ## 插件开发
 
 Meddle 提供了强大的插件系统，允许开发者扩展代理功能。
+
+> **安全提示**：自定义插件当前通过 Node.js `require()` 在宿主进程内直接加载，**拥有完整的本机进程权限**（`manifest.permissions` 尚未实现运行时沙箱隔离）。请勿加载来源不可信的插件代码。
 
 ### AI 辅助插件开发 ✨ 新功能
 
@@ -303,11 +304,7 @@ Meddle 提供了强大的插件系统，允许开发者扩展代理功能。
 4. 填写插件需求并生成
 5. 查看代码，确认后保存
 
-详见：
-- [AI插件功能完整总结](./AI_PLUGIN_FEATURE_SUMMARY.md) ⭐ - 功能概述、使用指南、演示视频
-- [插件生成器功能说明](./PLUGIN_GENERATOR_FEATURE.md) - 技术实现细节
-- [流式输出功能说明](./STREAMING_FEATURE.md) - 流式生成原理和优势
-- [插件编译功能说明](./PLUGIN_COMPILATION.md) - TypeScript编译机制
+详见 [插件系统完整开发指南](./docs/plugin/PLUGIN_SYSTEM_GUIDE.md) 和 [API Reference](./docs/API_REFERENCE.md)。
 
 ### 手动插件开发
 
@@ -331,6 +328,7 @@ Meddle 提供了强大的插件系统，允许开发者扩展代理功能。
 | `MEDDLE_REMOTE` | 允许局域网设备连接代理 | `false` |
 | `MEDDLE_REMOTE_TOKEN` | 远程代理认证口令，用户名固定为 `meddle` | 空 |
 | `MEDDLE_INTERCEPT_HTTPS` | 解密并记录全部 HTTPS 流量；远程模式默认开启 | `false` |
+| `MEDDLE_UPSTREAM_REJECT_UNAUTHORIZED` | 是否严格校验上游 HTTPS/H2/WSS 证书 | `false` |
 | `MEDDLE_BIND_HOST` | 监听地址；远程模式默认 `0.0.0.0` | `127.0.0.1` |
 
 详见 [插件 Pipeline 模式指南](./docs/plugin/PIPELINE_MODE_GUIDE.md)

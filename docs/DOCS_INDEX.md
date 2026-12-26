@@ -100,6 +100,9 @@
 - **[ADR-003: 迁移回滚](./plugin/ADR-003-migration-rollback.md)**
   - 迁移与回滚机制
 
+- **[Pipeline 模式指南](./plugin/PIPELINE_MODE_GUIDE.md)**
+  - 三种运行模式、Shadow 比对追踪、切换策略
+
 ## 二进制分发文档
 
 - **[RFC：二进制分发方案](./BINARY_DISTRIBUTION.md)**
@@ -109,36 +112,10 @@
   - deno.json 配置 / 构建产物矩阵 / CI workflow / 安装脚本
   - 版本与发布联动 / 风险与缓解 / 里程碑 / 待评审决策
 
-## 架构重构文档
+## 设计文档
 
-- **[架构重构 README](./refactor/README_ARCH_REFACTOR.md)**
-  - 架构重构说明
-
-- **[Phase 1 任务看板](./refactor/PHASE1_TASK_BOARD.md)**
-  - Phase 1 任务拆解
-
-- **[架构重构评审清单](./refactor/ARCH_REFACTOR_REVIEW_CHECKLIST.md)**
-  - 评审检查项
-
-- **[路线图](./refactor/ROADMAP.md)**
-  - 项目路线图
-
-- **[源代码结构清理](./refactor/CLEAN_SOURCE_STRUCTURE.md)**
-  - 源代码结构优化
-
-## TypeScript 迁移文档
-
-- **[完整 TypeScript 迁移指南](./typescript/COMPLETE_TYPESCRIPT_MIGRATION.md)**
-  - TypeScript 迁移详细步骤
-
-- **[TypeScript 重构总结（完整版）](./typescript/FULL_TYPESCRIPT_REFACTOR_SUMMARY.md)**
-  - 完整重构工作总结
-
-- **[TypeScript 重构总结](./typescript/TYPESCRIPT_REFACTOR_SUMMARY.md)**
-  - 重构工作概要
-
-- **[测试 TypeScript 重构](./typescript/TESTS_TYPESCRIPT_REFACTOR.md)**
-  - TypeScript 重构测试
+- **[全局规则总览设计](./design/rule-overview.md)**
+  - 生效规则合并视图、冲突标注与定位编辑
 
 ## 代码实现文档
 
