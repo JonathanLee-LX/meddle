@@ -103,56 +103,9 @@ function toolError(e, ruleFile) {
     return { content: [{ type: 'text', text: e.message }], isError: true }
 }
 
-const FILE_PATTERN = /^file:\/\//
-const LOCAL_FILE_PATTERN = /^[A-Za-z]:\\|^\/|^\\/
-
-/** 解析规则文件内容为 pattern -> target 对象（与 helpers.parseEprcWithExclusions 一致） */
-function parseEprcWithExclusions(content) {
-    const ruleMap = Object.create(null)
-    const excludeMap = Object.create(null)
-    content.split(/\r?\n/).forEach((line) => {
-        const trimmed = line.trim()
-        if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('//')) return
-        const parts = trimmed.split(/\s+/).filter(Boolean)
-        if (parts.length < 2) return
-
-        // Separate exclusions (tokens starting with !) from regular parts
-        const exclusions = []
-        const regularParts = parts.filter(p => {
-            if (p.startsWith('!')) {
-                exclusions.push(p.slice(1)) // Remove ! prefix
-                return false
-            }
-            return true
-        })
-
-        if (regularParts.length < 2) return // Need at least one rule and one target
-
-        let target = regularParts[regularParts.length - 1]
-        const rules = regularParts.slice(0, -1)
-        if (LOCAL_FILE_PATTERN.test(target) && !FILE_PATTERN.test(target)) {
-            target = 'file://' + target.replace(/\\/g, '/')
-        }
-        rules.forEach((rule) => {
-            const bm = rule.match(/\[([^\]]+)\]/)
-            let patternKey
-            if (bm) {
-                patternKey = rule.replace(bm[0], bm[1])
-                ruleMap[patternKey] = target + bm[0]
-            } else {
-                patternKey = rule
-                ruleMap[patternKey] = target
-            }
-            // Always set exclusions (even empty array) to override any previous rule
-            excludeMap[patternKey] = exclusions.slice() // Copy the array
-        })
-    })
-    return { ruleMap, excludeMap }
-}
-
-function parseEprc(content) {
-    return parseEprcWithExclusions(content).ruleMap
-}
+const {
+    parseEprcWithExclusions,
+} = require('./dist/helpers')
 
 /** 请求代理 API */
 function proxyApi(method, pathname, body) {
@@ -209,7 +162,7 @@ function waitForSessionReady(port, timeoutMs = 8000) {
 
 const mcpServer = new McpServer({
     name: 'meddle',
-    version: '1.0.0'
+    version: require('./package.json').version
 })
 
 mcpServer.registerTool('start_proxy', {
