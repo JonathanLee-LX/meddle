@@ -1,12 +1,6 @@
-import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react'
+import { useContext, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-
-type EditorPaneActionsContextValue = {
-  host: HTMLElement | null
-  registerDismiss?: (dismiss: (() => void) | null) => void
-}
-
-const EditorPaneActionsContext = createContext<EditorPaneActionsContextValue | null>(null)
+import { EditorPaneActionsContext } from './editor-pane-actions-context'
 
 /**
  * Page editors render their actions into the pane title bar.
@@ -26,23 +20,6 @@ export function EditorPaneActionsProvider({
       {children}
     </EditorPaneActionsContext.Provider>
   )
-}
-
-export function useInEditorPane() {
-  return useContext(EditorPaneActionsContext) !== null
-}
-
-/** Lets the pane「取消」run the editor's own close handler, including unsaved checks. */
-export function useEditorPaneDismiss(dismiss: () => void) {
-  const registerDismiss = useContext(EditorPaneActionsContext)?.registerDismiss
-  const dismissRef = useRef(dismiss)
-  dismissRef.current = dismiss
-
-  useEffect(() => {
-    if (!registerDismiss) return
-    registerDismiss(() => dismissRef.current())
-    return () => registerDismiss(null)
-  }, [registerDismiss])
 }
 
 export function EditorPaneActions({

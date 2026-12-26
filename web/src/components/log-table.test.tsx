@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { LogTable, LOG_CARD_ROW_HEIGHT, scaledLogRowHeight } from './log-table'
+import { LogTable } from './log-table'
+import { LOG_CARD_ROW_HEIGHT, scaledLogRowHeight } from '@/lib/log-table-metrics'
 import { installViewport } from '@/test/viewport'
 
 const { scrollToOffsetMock, scrollToIndexMock, measureMock, useVirtualizerMock, zoomState } = vi.hoisted(() => {

@@ -33,30 +33,17 @@ function confirmErrorMessage(error: unknown): string {
  * Close, 取消, and Escape do not call `onConfirm`.
  * A rejection leaves the dialog open and shows the error.
  */
-export function ConfirmDeleteDialog({
-  open,
-  onOpenChange,
+function ConfirmDeleteDialogBody({
   title,
   description,
   confirmLabel,
   onConfirm,
-}: ConfirmDeleteDialogProps) {
+  onOpenChange,
+  pendingRef,
+}: Omit<ConfirmDeleteDialogProps, 'open'> & { pendingRef: React.MutableRefObject<boolean> }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const pendingRef = useRef(false)
   const cancelRef = useRef<HTMLButtonElement>(null)
-
-  useEffect(() => {
-    if (open) return
-    pendingRef.current = false
-    setPending(false)
-    setError(null)
-  }, [open])
-
-  const requestClose = (next: boolean) => {
-    if (!next && pendingRef.current) return
-    onOpenChange(next)
-  }
 
   const confirm = async (event: MouseEvent<HTMLButtonElement>) => {
     event.preventDefault()
@@ -77,48 +64,81 @@ export function ConfirmDeleteDialog({
   }
 
   return (
-    <AlertDialog open={open} onOpenChange={requestClose}>
-      <AlertDialogContent
-        onOpenAutoFocus={(event) => {
-          event.preventDefault()
-          cancelRef.current?.focus()
-        }}
-        onEscapeKeyDown={(event) => {
-          if (pendingRef.current) event.preventDefault()
-        }}
-      >
-        <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{description}</AlertDialogDescription>
-        </AlertDialogHeader>
-        {error ? (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        ) : null}
-        <AlertDialogFooter>
-          <AlertDialogCancel ref={cancelRef} disabled={pending}>
-            取消
-          </AlertDialogCancel>
-          <AlertDialogAction
-            className={buttonVariants({ variant: 'destructive' })}
-            disabled={pending}
-            aria-busy={pending || undefined}
-            onClick={(event) => {
-              void confirm(event)
-            }}
-          >
-            {confirmLabel}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-        <AlertDialogCancel
-          aria-label="关闭"
-          disabled={pending}
-          className="absolute top-4 right-4 size-8 rounded-xs border-0 bg-transparent p-0 opacity-70 shadow-none hover:bg-transparent hover:opacity-100"
-        >
-          <XIcon className="size-4" aria-hidden />
+    <AlertDialogContent
+      onOpenAutoFocus={(event) => {
+        event.preventDefault()
+        cancelRef.current?.focus()
+      }}
+      onEscapeKeyDown={(event) => {
+        if (pendingRef.current) event.preventDefault()
+      }}
+    >
+      <AlertDialogHeader>
+        <AlertDialogTitle>{title}</AlertDialogTitle>
+        <AlertDialogDescription>{description}</AlertDialogDescription>
+      </AlertDialogHeader>
+      {error ? (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
+      <AlertDialogFooter>
+        <AlertDialogCancel ref={cancelRef} disabled={pending}>
+          取消
         </AlertDialogCancel>
-      </AlertDialogContent>
+        <AlertDialogAction
+          className={buttonVariants({ variant: 'destructive' })}
+          disabled={pending}
+          aria-busy={pending || undefined}
+          onClick={(event) => {
+            void confirm(event)
+          }}
+        >
+          {confirmLabel}
+        </AlertDialogAction>
+      </AlertDialogFooter>
+      <AlertDialogCancel
+        aria-label="关闭"
+        disabled={pending}
+        className="absolute top-4 right-4 size-8 rounded-xs border-0 bg-transparent p-0 opacity-70 shadow-none hover:bg-transparent hover:opacity-100"
+      >
+        <XIcon className="size-4" aria-hidden />
+      </AlertDialogCancel>
+    </AlertDialogContent>
+  )
+}
+
+export function ConfirmDeleteDialog({
+  open,
+  onOpenChange,
+  title,
+  description,
+  confirmLabel,
+  onConfirm,
+}: ConfirmDeleteDialogProps) {
+  const pendingRef = useRef(false)
+
+  useEffect(() => {
+    if (!open) pendingRef.current = false
+  }, [open])
+
+  const requestClose = (next: boolean) => {
+    if (!next && pendingRef.current) return
+    onOpenChange(next)
+  }
+
+  return (
+    <AlertDialog open={open} onOpenChange={requestClose}>
+      {open ? (
+        <ConfirmDeleteDialogBody
+          title={title}
+          description={description}
+          confirmLabel={confirmLabel}
+          onConfirm={onConfirm}
+          onOpenChange={onOpenChange}
+          pendingRef={pendingRef}
+        />
+      ) : null}
     </AlertDialog>
   )
 }

@@ -17,7 +17,10 @@ export function useResizablePane({ load, save, clamp, widthFromPointer }: Resiza
   const [paneWidth, setPaneWidth] = useState(load)
   const [resizing, setResizing] = useState(false)
   const isWide = useMediaQuery(SPLIT_PANE_SIDE_BY_SIDE_QUERY)
-  resizingRef.current = resizing
+
+  useEffect(() => {
+    resizingRef.current = resizing
+  }, [resizing])
 
   useEffect(() => {
     const el = layoutRef.current
@@ -45,6 +48,7 @@ export function useResizablePane({ load, save, clamp, widthFromPointer }: Resiza
     }
 
     const onUp = () => {
+      resizingRef.current = false
       setResizing(false)
       setPaneWidth((current) => save(current))
       document.body.style.cursor = ''
@@ -65,6 +69,7 @@ export function useResizablePane({ load, save, clamp, widthFromPointer }: Resiza
 
   const onResizeStart = useCallback((event: ReactMouseEvent) => {
     event.preventDefault()
+    resizingRef.current = true
     setResizing(true)
   }, [])
 

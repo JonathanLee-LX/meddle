@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { useCallback, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { GripVertical, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/icon-button'
@@ -6,11 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { MonacoEditor } from './monaco-editor'
-
-export interface HeaderEntry {
-  key: string
-  value: string
-}
+import { parseHeaderObject, serializeHeaderEntries, type HeaderEntry } from '@/lib/mock-headers'
 
 interface HeaderRow extends HeaderEntry {
   id: string
@@ -18,43 +14,10 @@ interface HeaderRow extends HeaderEntry {
 
 type HeaderView = 'list' | 'code'
 
-function headerValueToString(value: unknown): string {
-  if (typeof value === 'string') return value
-  if (value == null) return ''
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
-  return JSON.stringify(value)
-}
-
-/** Parse response-header JSON into ordered entries. Invalid text is reported and not applied. */
-export function parseHeaderObject(text: string): { entries: HeaderEntry[]; error: string | null } {
-  if (!text.trim()) return { entries: [], error: null }
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(text)
-  } catch {
-    return { entries: [], error: '响应头 JSON 无法解析' }
-  }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { entries: [], error: '响应头必须是 JSON 对象' }
-  }
-  return {
-    entries: Object.entries(parsed).map(([key, value]) => ({
-      key,
-      value: headerValueToString(value),
-    })),
-    error: null,
-  }
-}
-
-/** Skip blank names. Later rows win when names collide, matching JSON objects. */
-export function serializeHeaderEntries(entries: HeaderEntry[]): string {
-  const headers: Record<string, string> = {}
-  for (const entry of entries) {
-    const key = entry.key.trim()
-    if (!key) continue
-    headers[key] = entry.value
-  }
-  return JSON.stringify(headers, null, 2)
+let nextHeaderRowSeq = 0
+function createHeaderRow(entry?: HeaderEntry): HeaderRow {
+  nextHeaderRowSeq += 1
+  return { id: `header-row-${nextHeaderRowSeq}`, key: entry?.key ?? '', value: entry?.value ?? '' }
 }
 
 interface MockHeadersEditorProps {
@@ -63,15 +26,9 @@ interface MockHeadersEditorProps {
 }
 
 export function MockHeadersEditor({ value, onChange }: MockHeadersEditorProps) {
-  const rowSeq = useRef(0)
-  const createRow = (entry?: HeaderEntry): HeaderRow => {
-    rowSeq.current += 1
-    return { id: `header-row-${rowSeq.current}`, key: entry?.key ?? '', value: entry?.value ?? '' }
-  }
-
   const initial = parseHeaderObject(value)
   const [view, setView] = useState<HeaderView>('list')
-  const [rows, setRows] = useState<HeaderRow[]>(() => initial.entries.map((entry) => createRow(entry)))
+  const [rows, setRows] = useState<HeaderRow[]>(() => initial.entries.map((entry) => createHeaderRow(entry)))
   const [parseError, setParseError] = useState<string | null>(initial.error)
   const [editorHeight, setEditorHeight] = useState(180)
 
@@ -104,7 +61,7 @@ export function MockHeadersEditor({ value, onChange }: MockHeadersEditorProps) {
     if (next === 'list') {
       const parsed = parseHeaderObject(value)
       setParseError(parsed.error)
-      if (!parsed.error) setRows(parsed.entries.map((entry) => createRow(entry)))
+      if (!parsed.error) setRows(parsed.entries.map((entry) => createHeaderRow(entry)))
     }
     setView(next)
   }
@@ -166,7 +123,7 @@ export function MockHeadersEditor({ value, onChange }: MockHeadersEditorProps) {
               variant="outline"
               size="sm"
               className="self-start"
-              onClick={() => commitRows([...rows, createRow()])}
+              onClick={() => commitRows([...rows, createHeaderRow()])}
             >
               <Plus data-icon="inline-start" />
               添加

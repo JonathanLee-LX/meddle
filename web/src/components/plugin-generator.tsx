@@ -8,7 +8,8 @@ import {
   SheetContent,
 } from '@/components/ui/sheet'
 import { PanelHeading } from '@/components/panel-heading'
-import { EditorPaneActions, useInEditorPane } from '@/components/editor-pane-actions'
+import { EditorPaneActions } from '@/components/editor-pane-actions'
+import { useInEditorPane } from '@/components/editor-pane-actions-context'
 import { Separator } from '@/components/ui/separator'
 import { Badge } from '@/components/ui/badge'
 import { 
