@@ -1147,6 +1147,8 @@ describe('runAsyncUpdateCheck', () => {
         const binDir = path.join(home, 'bin')
         fs.mkdirSync(binDir, { recursive: true })
         setAutoUpdate(home, true)
+        const assetName = getAssetName({ platform: process.platform, arch: process.arch })
+        const binName = process.platform === 'win32' ? 'meddle.exe' : 'meddle'
         const payload = crypto.randomBytes(128)
         const hash = crypto.createHash('sha256').update(payload).digest('hex')
         const s = await jsonServer((req, res) => {
@@ -1154,10 +1156,10 @@ describe('runAsyncUpdateCheck', () => {
                 res.statusCode = 302
                 res.setHeader('location', '/JonathanLee-LX/meddle/releases/tag/v0.4.0')
                 res.end()
-            } else if (req.url === '/JonathanLee-LX/meddle/releases/download/v0.4.0/meddle-linux-x64') {
+            } else if (req.url === `/JonathanLee-LX/meddle/releases/download/v0.4.0/${assetName}`) {
                 res.end(payload)
-            } else if (req.url === '/JonathanLee-LX/meddle/releases/download/v0.4.0/meddle-linux-x64.sha256') {
-                res.end(`${hash}  meddle-linux-x64\n`)
+            } else if (req.url === `/JonathanLee-LX/meddle/releases/download/v0.4.0/${assetName}.sha256`) {
+                res.end(`${hash}  ${assetName}\n`)
             } else {
                 res.statusCode = 404
                 res.end()
@@ -1176,7 +1178,7 @@ describe('runAsyncUpdateCheck', () => {
             },
         })
         await waitFor(() => notified.autoUpdated === true)
-        expect(fs.readFileSync(path.join(binDir, 'meddle'))).toEqual(payload)
+        expect(fs.readFileSync(path.join(binDir, binName))).toEqual(payload)
     })
 
     it('skips auto-download when the running executable differs from the install dir', async () => {        const home = makeTmpDir()

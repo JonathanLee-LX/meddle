@@ -17,22 +17,22 @@ afterEach(async () => {
 
 describe('MITM TLS client socket wiring', () => {
     async function createSocketPair(): Promise<{ proxySide: Socket; clientSide: Socket }> {
-        const server = createServer(socket => {
-            sockets.add(socket)
-            serverProxySide = socket
-        })
+        const server = createServer()
         servers.push(server)
         server.listen(0, '127.0.0.1')
         await once(server, 'listening')
 
+        const serverConnection = once(server, 'connection') as Promise<[Socket]>
         const clientSide = connect(server.address() as { port: number; address: string })
         sockets.add(clientSide)
-        await once(clientSide, 'connect')
+        const [[proxySide]] = await Promise.all([
+            serverConnection,
+            once(clientSide, 'connect'),
+        ])
+        sockets.add(proxySide)
 
-        return { proxySide: serverProxySide!, clientSide }
+        return { proxySide, clientSide }
     }
-
-    let serverProxySide: Socket | undefined
 
     it('attaches a persistent error listener to the MITM client socket', async () => {
         const { proxySide } = await createSocketPair()
