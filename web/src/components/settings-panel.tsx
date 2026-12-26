@@ -43,6 +43,7 @@ import {
   type AIConfig,
   type AIModel,
 } from '@/lib/ai-config-store'
+import { requestServerAICompletion } from '@/lib/ai-complete-client'
 import { useTheme } from '@/components/theme-provider'
 import { getCachedSettings, loadSettings, updateSettings, type AccentColor } from '@/lib/settings-store'
 import { SaveButton } from '@/components/save-shortcut/save-button'
@@ -278,58 +279,13 @@ export function SettingsPanel({ open = false, onOpenChange, embedded = false }: 
     setAiTestMessage('测试中…')
 
     try {
-      const url = aiConfig.baseUrl
-      const headers: HeadersInit = {
-        'Content-Type': 'application/json',
-      }
-
-      let body: Record<string, unknown>
-
-      if (aiConfig.provider === 'anthropic') {
-        headers['x-api-key'] = aiConfig.apiKey
-        headers['anthropic-version'] = '2023-06-01'
-        body = {
-          model: aiConfig.model,
-          max_tokens: 100,
-          system: 'You are a helpful assistant.',
-          messages: [{ role: 'user', content: 'Say "test successful"' }],
-          temperature: 0.3,
-        }
-      } else {
-        headers['Authorization'] = `Bearer ${aiConfig.apiKey}`
-        body = {
-          model: aiConfig.model,
-          messages: [
-            { role: 'system', content: 'You are a helpful assistant.' },
-            { role: 'user', content: 'Say "test successful"' },
-          ],
-          temperature: 0.3,
-          max_tokens: 100,
-        }
-      }
-
-      const response = await fetch(url, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(body),
+      await requestServerAICompletion({
+        aiConfig,
+        systemPrompt: 'You are a helpful assistant.',
+        userPrompt: 'Say "test successful"',
+        temperature: 0.3,
+        maxTokens: 100,
       })
-
-      if (!response.ok) {
-        const errorText = await response.text()
-        throw new Error(`API错误 (${response.status}): ${errorText}`)
-      }
-
-      const data = await response.json()
-
-      if (aiConfig.provider === 'anthropic') {
-        if (!data.content?.[0]?.text) {
-          throw new Error('API响应格式不正确')
-        }
-      } else {
-        if (!data.choices?.[0]?.message?.content) {
-          throw new Error('API响应格式不正确')
-        }
-      }
 
       setAiTestResult('success')
       setAiTestMessage('连接测试成功! API配置正常')

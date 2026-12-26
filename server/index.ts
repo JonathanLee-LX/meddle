@@ -11,6 +11,8 @@ import { registerRuleFilesRoutes, registerUiTokenRoute } from './rule-files'
 import { registerAgentRoutes } from './agent/routes'
 import { registerHealthRoutes } from './health'
 import { registerSessionsRoutes } from './sessions'
+import { registerAiRoutes } from './ai'
+import { isAllowedControlPlaneRequest } from '../core/control-plane-security'
 import { registerAppInfoRoutes } from './app-info'
 import { registerJsonParseErrorHandler } from './json-parse-error'
 
@@ -182,6 +184,11 @@ export interface ServerContext {
             certificateUrl: string
         }>
     }
+    /** 重放一条已记录的请求 */
+    replayRequest?: (id: number) => Promise<{
+        recordId: number
+        logData: ServerContext['proxyRecordArr'][number]
+    }>
     /** 获取当前进程运行时健康状态 */
     getRuntimeHealth: () => {
         generatedAt: number
@@ -208,6 +215,21 @@ export interface ServerContext {
 export function createApp(serverContext: ServerContext): Application {
     const app = express()
 
+    // Block cross-site browser requests (CSRF) while still allowing headerless CLI/MCP/curl.
+    app.use('/api', (req, res, next) => {
+        const access = isAllowedControlPlaneRequest(req.headers, {
+            publicUrl: process.env.MEDDLE_PUBLIC_URL,
+        })
+        if (!access.allowed) {
+            res.status(403).json({
+                error: '禁止跨源访问管理接口',
+                code: 'CROSS_ORIGIN_FORBIDDEN',
+            })
+            return
+        }
+        next()
+    })
+
     // Middleware to parse JSON bodies
     app.use(express.json({ limit: '50mb' }))
     app.use(express.urlencoded({ extended: true, limit: '50mb' }))
@@ -226,6 +248,7 @@ export function createApp(serverContext: ServerContext): Application {
     registerUiTokenRoute(app, serverContext)
     registerAgentRoutes(app, serverContext)
     registerSessionsRoutes(app, serverContext)
+    registerAiRoutes(app, serverContext)
 
     registerJsonParseErrorHandler(app)
 

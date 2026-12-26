@@ -38,15 +38,47 @@ function ensureRulesDir(ctx: ServerContext): void {
 }
 
 function normalizeRuleFileName(name: string): string {
+    if (typeof name !== 'string' || name.includes('\0')) {
+        throw Object.assign(new Error('非法的文件路径'), { status: 403 })
+    }
     const safeName = name.trim().replace(/[/\\:*?"<>|]/g, '_')
     if (!safeName) {
-        throw new Error('缺少规则文件名称')
+        throw Object.assign(new Error('缺少规则文件名称'), { status: 400 })
+    }
+    if (safeName === '.' || safeName === '..') {
+        throw Object.assign(new Error('非法的文件路径'), { status: 403 })
     }
     return safeName
 }
 
+function assertSafeRuleNameParam(rawParam: string): string {
+    let decoded: string
+    try {
+        decoded = decodeURIComponent(rawParam)
+    } catch {
+        throw Object.assign(new Error('非法的文件名编码'), { status: 400 })
+    }
+    const name = decoded.trim()
+    if (!name) {
+        throw Object.assign(new Error('缺少规则文件名称'), { status: 400 })
+    }
+    if (name.includes('\0') || name.includes('/') || name.includes('\\') || name === '.' || name.includes('..')) {
+        throw Object.assign(new Error('非法的文件路径'), { status: 403 })
+    }
+    return name
+}
+
 function ruleFilePath(ctx: ServerContext, name: string): string {
-    return path.join(getRulesDir(ctx), `${name}.txt`)
+    if (typeof name !== 'string' || name.includes('\0')) {
+        throw Object.assign(new Error('非法的文件路径'), { status: 403 })
+    }
+    const root = path.resolve(getRulesDir(ctx))
+    const resolved = path.resolve(root, `${name}.txt`)
+    const rel = path.relative(root, resolved)
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || rel.includes(path.sep)) {
+        throw Object.assign(new Error('非法的文件路径'), { status: 403 })
+    }
+    return resolved
 }
 
 function loadSettings(ctx: ServerContext): Record<string, unknown> {
@@ -687,31 +719,32 @@ export function registerRuleFilesRoutes(app: Application, ctx: ServerContext): v
 
     // GET /api/rule-files/:name/content - 获取规则文件内容
     app.get('/api/rule-files/:name/content', (req: Request, res: Response) => {
-        const name = decodeURIComponent(req.params.name as string)
-        const filePath = ruleFilePath(ctx, name)
+        try {
+            const name = assertSafeRuleNameParam(req.params.name as string)
+            const filePath = ruleFilePath(ctx, name)
 
-        if (!fs.existsSync(filePath)) {
-            res.statusCode = 404
-            res.setHeader('Content-Type', 'application/json')
-            res.write(JSON.stringify({ error: '规则文件不存在' }))
+            if (!fs.existsSync(filePath)) {
+                sendJson(res, 404, { error: '规则文件不存在' })
+                return
+            }
+
+            res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+            res.setHeader('X-Meddle-Ruleset-Readonly', isRuleFileReadonly(ctx, name) ? 'true' : 'false')
+            res.write(fs.readFileSync(filePath, 'utf8'))
             res.end()
-            return
+        } catch (err) {
+            sendError(res, err)
         }
-
-        res.setHeader('Content-Type', 'text/plain; charset=utf-8')
-        res.setHeader('X-Meddle-Ruleset-Readonly', isRuleFileReadonly(ctx, name) ? 'true' : 'false')
-        res.write(fs.readFileSync(filePath, 'utf8'))
-        res.end()
     })
 
     // GET /api/rule-files/:name - 规则集详情（含 readonly 与内容）
     app.get('/api/rule-files/:name', (req: Request, res: Response) => {
-        const name = decodeURIComponent(req.params.name as string)
-        if (!fs.existsSync(ruleFilePath(ctx, name))) {
-            sendJson(res, 404, { error: '规则文件不存在' })
-            return
-        }
         try {
+            const name = assertSafeRuleNameParam(req.params.name as string)
+            if (!fs.existsSync(ruleFilePath(ctx, name))) {
+                sendJson(res, 404, { error: '规则文件不存在' })
+                return
+            }
             sendJson(res, 200, getRuleFileDetail(ctx, name))
         } catch (err) {
             sendError(res, err)
@@ -721,7 +754,13 @@ export function registerRuleFilesRoutes(app: Application, ctx: ServerContext): v
     // PUT /api/rule-files/:name/content - 保存规则文件内容（锁住时拒绝）
     // A missing or non-string `content` used to fall through to '' and empty the file.
     app.put('/api/rule-files/:name/content', (req: Request, res: Response) => {
-        const name = decodeURIComponent(req.params.name as string)
+        let name: string
+        try {
+            name = assertSafeRuleNameParam(req.params.name as string)
+        } catch (err) {
+            sendError(res, err)
+            return
+        }
         const contentType = String(req.headers['content-type'] || '').toLowerCase()
         if (!contentType.includes('application/json')) {
             sendJson(res, 400, { error: INVALID_RULE_CONTENT_JSON })
@@ -741,7 +780,13 @@ export function registerRuleFilesRoutes(app: Application, ctx: ServerContext): v
 
     // PUT /api/rule-files/:name/readonly - 加锁 / 解锁（仅 Web 界面：页面令牌 + 同源）
     app.put('/api/rule-files/:name/readonly', (req: Request, res: Response) => {
-        const rawName = decodeURIComponent(req.params.name as string)
+        let name: string
+        try {
+            name = assertSafeRuleNameParam(req.params.name as string)
+        } catch (err) {
+            sendError(res, err)
+            return
+        }
         if (!isSameOriginRequest(req)) {
             sendJson(res, 403, { error: '只能在 Meddle 界面中加锁或解锁', code: 'UI_ORIGIN_REQUIRED' })
             return
@@ -756,7 +801,6 @@ export function registerRuleFilesRoutes(app: Application, ctx: ServerContext): v
             return
         }
         try {
-            const name = normalizeRuleFileName(rawName)
             if (!fs.existsSync(ruleFilePath(ctx, name))) throw ruleFileNotFound(name)
             setRuleFileReadonly(ctx, name, readonly)
             sendJson(res, 200, { status: 'success', name, readonly })
@@ -767,10 +811,13 @@ export function registerRuleFilesRoutes(app: Application, ctx: ServerContext): v
 
     // PUT /api/rule-files/:name - 更新规则文件属性（启用/禁用、重命名；锁住时拒绝）
     app.put('/api/rule-files/:name', (req: Request, res: Response) => {
-        const name = decodeURIComponent(req.params.name as string)
         try {
+            const name = assertSafeRuleNameParam(req.params.name as string)
             const { enabled, newName } = req.body || {}
-            const result = updateRuleFile(ctx, name, { enabled, newName })
+            const safeNewName = typeof newName === 'string' && newName.trim()
+                ? assertSafeRuleNameParam(encodeURIComponent(newName.trim()))
+                : newName
+            const result = updateRuleFile(ctx, name, { enabled, newName: safeNewName })
             sendJson(res, 200, { status: 'success', name: result.name })
         } catch (err) {
             sendError(res, err)
@@ -779,8 +826,8 @@ export function registerRuleFilesRoutes(app: Application, ctx: ServerContext): v
 
     // DELETE /api/rule-files/:name - 删除规则文件（锁住时拒绝）
     app.delete('/api/rule-files/:name', (req: Request, res: Response) => {
-        const name = decodeURIComponent(req.params.name as string)
         try {
+            const name = assertSafeRuleNameParam(req.params.name as string)
             deleteRuleFile(ctx, name)
             sendJson(res, 200, { status: 'success' })
         } catch (err) {

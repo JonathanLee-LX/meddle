@@ -1,4 +1,5 @@
 import { getAIConfig, getActiveModel, isAIConfigValid, type AIConfig } from '@/lib/ai-config-store'
+import { requestServerAICompletion } from '@/lib/ai-complete-client'
 
 export interface RuleMergeContextFile {
   name: string
@@ -98,64 +99,14 @@ ${currentRulesText.trim() || '(empty)'}`,
   }
 }
 
-async function requestOpenAI(config: AIConfig, systemPrompt: string, userPrompt: string): Promise<string> {
-  const response = await fetch(config.baseUrl, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${config.apiKey}`,
-    },
-    body: JSON.stringify({
-      model: config.model,
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: userPrompt },
-      ],
-      temperature: 0.1,
-      max_tokens: 3000,
-    }),
+async function requestRuleCompletion(config: AIConfig, systemPrompt: string, userPrompt: string): Promise<string> {
+  const content = await requestServerAICompletion({
+    aiConfig: config,
+    systemPrompt,
+    userPrompt,
+    temperature: 0.1,
+    maxTokens: 3000,
   })
-
-  if (!response.ok) {
-    throw new Error(`OpenAI API 错误 (${response.status}): ${await response.text()}`)
-  }
-
-  const data = await response.json()
-  const content = data.choices?.[0]?.message?.content
-  if (!content || typeof content !== 'string') {
-    throw new Error('OpenAI 返回了空结果')
-  }
-  return cleanAIResponse(content)
-}
-
-async function requestAnthropic(config: AIConfig, systemPrompt: string, userPrompt: string): Promise<string> {
-  const response = await fetch(config.baseUrl, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': config.apiKey,
-      'anthropic-version': '2023-06-01',
-    },
-    body: JSON.stringify({
-      model: config.model,
-      max_tokens: 3000,
-      temperature: 0.1,
-      system: systemPrompt,
-      messages: [
-        { role: 'user', content: userPrompt },
-      ],
-    }),
-  })
-
-  if (!response.ok) {
-    throw new Error(`Anthropic API 错误 (${response.status}): ${await response.text()}`)
-  }
-
-  const data = await response.json()
-  const content = data.content?.[0]?.text
-  if (!content || typeof content !== 'string') {
-    throw new Error('Anthropic 返回了空结果')
-  }
   return cleanAIResponse(content)
 }
 
@@ -178,11 +129,7 @@ export async function mergeRulesWithAI(
 ${extraPrompt.trim()}`
     : user
 
-  if (config.provider === 'anthropic') {
-    return requestAnthropic(config, system, finalUserPrompt)
-  }
-
-  return requestOpenAI(config, system, finalUserPrompt)
+  return requestRuleCompletion(config, system, finalUserPrompt)
 }
 
 export async function generateRulesWithAI(
@@ -202,9 +149,5 @@ export async function generateRulesWithAI(
 
   const { system, user } = getRuleGenerationPrompts(requirementPrompt, currentRulesText, contextFiles)
 
-  if (config.provider === 'anthropic') {
-    return requestAnthropic(config, system, user)
-  }
-
-  return requestOpenAI(config, system, user)
+  return requestRuleCompletion(config, system, user)
 }

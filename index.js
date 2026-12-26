@@ -8,7 +8,7 @@ const { resolveTargetUrl, getFreePort, listenWithRetry } = require('./dist/helpe
 const { crtMgr, ensureRootCA, getRootCAPath } = require('./dist/cert')
 const { decideRoute } = require('./dist/core/route-decision')
 const { sendShortResponse } = require('./dist/core/short-response')
-const { safeBodyToDetailAsync } = require('./dist/core/body-utils')
+const { recordCompletedProxyResponse } = require('./dist/core/proxy-response-recorder')
 const {
     establishConnectTunnel,
     isExpectedSocketError,
@@ -38,6 +38,8 @@ const {
     resolveSetupAddress,
     stripProxyHeaders,
 } = require('./dist/core/remote-access')
+const { isAllowedControlPlaneRequest } = require('./dist/core/control-plane-security')
+const { replayRecordedRequest } = require('./dist/core/request-replay')
 const chalk = require('chalk')
 const _debug = require('debug')
 
@@ -110,7 +112,7 @@ const mitmServerSweepTimer = setInterval(sweepIdleMitmServers, MITM_SERVER_SWEEP
 mitmServerSweepTimer.unref?.()
 
 // ===== 模块初始化 =====
-const { cleanHeadersForH2, makeProxyRequest } = require('./dist/core/h2-pool')
+const { cleanHeadersForH2, makeProxyRequest, shouldRejectUnauthorizedUpstream } = require('./dist/core/h2-pool')
 const { createMockHandler } = require('./dist/core/mock-handler')
 const { handleMapLocalRequest } = require('./dist/core/map-local')
 const { createRouteLoader } = require('./dist/core/route-loader')
@@ -238,7 +240,6 @@ const serverContext = {
     routeRules: ctx.routeRules,
     ruleMap: ctx.ruleMap,
     excludeMap: ctx.excludeMap,
-    excludeMap: ctx.excludeMap,
     proxyRecordArr: ctx.proxyRecordArr,
     proxyRecordDetailMap: ctx.proxyRecordDetailMap,
     recordIdSeq: ctx.recordIdSeq,
@@ -299,6 +300,7 @@ const serverContext = {
         return createRemoteAccessInfo(remoteAccess, lanAddresses, port)
     },
     getRuntimeHealth: () => runtimeHealth.snapshot(),
+    replayRequest: (id) => replayRecordedRequest({ ctx, recordId: id, mockHandler }),
 }
 
 configDiag = createConfigDiagnostics(ctx, serverContext, mockHandler)
@@ -322,12 +324,6 @@ mockHandler.initMockFileWatcher(() => {
     serverContext.mockIdSeq = ctx.mockIdSeq
     serverContext.broadcastToAllClients({ type: 'mocksUpdated', rules: ctx.mockRules })
 })
-
-// ===== Cross-Origin 插件 =====
-const plugins = [{
-    name: 'Plugin:Cross-Origin',
-    beforeSendResponse(res) { res.setHeader('Access-Control-Allow-Origin', '*') }
-}]
 
 // ===== HTTP 代理服务器 =====
 const proxyServer = http.createServer(async (req, res) => {
@@ -397,7 +393,11 @@ const proxyServer = http.createServer(async (req, res) => {
         }
 
         const managementStatus = managementAuth.statusCode || 403
-        res.writeHead(managementStatus, { 'Content-Type': 'text/plain; charset=utf-8' })
+        const managementHeaders = { 'Content-Type': 'text/plain; charset=utf-8' }
+        if (managementStatus === 401) {
+            managementHeaders['WWW-Authenticate'] = 'Basic realm="Meddle"'
+        }
+        res.writeHead(managementStatus, managementHeaders)
         res.end(managementStatus === 401
             ? 'Authentication required for remote management'
             : 'Remote access to the Meddle management interface is forbidden')
@@ -513,39 +513,23 @@ const proxyServer = http.createServer(async (req, res) => {
                     if (!intercepted) { res.writeHead(proxyRes.statusCode, proxyRes.headers); res.end(resBody) }
                 } else { res.end() }
 
-                const recordId = ctx.recordIdSeq++
-                const logData = {
-                    id: recordId, method: req.method, source, target: url.href,
-                    time: new Date().toLocaleTimeString(), statusCode: proxyRes.statusCode,
-                    duration: Date.now() - startTime,
-                    ...clientIdentity,
-                }
-                if (!pluginResponseInterception) pluginIntercept.emitLegacyResponseToPlugins(logData)
-                const responseEncoding = proxyRes.headers && proxyRes.headers['content-encoding']
-                // 获取 inspection 信息
-                const inspectionStages = routeDecision.meta?._inspectionStages || []
-                const _detailBodyLimit = ctx.resolveDetailBodySizeBytes()
-                const _reqBodyDetail = await safeBodyToDetailAsync(reqBody, _detailBodyLimit)
-                const _resBodyDetail = await safeBodyToDetailAsync(resBody, _detailBodyLimit, responseEncoding)
-                const detail = {
+                await recordCompletedProxyResponse({
+                    ctx,
+                    method: req.method,
+                    source,
+                    target: url.href,
+                    startTime,
+                    statusCode: proxyRes.statusCode,
+                    statusMessage: proxyRes.statusMessage,
                     requestHeaders: req.headers,
-                    requestBody: _reqBodyDetail.text,
-                    requestBodyTruncated: _reqBodyDetail.truncated,
-                    requestBodyOriginalBytes: _reqBodyDetail.originalBytes,
                     responseHeaders: proxyRes.headers,
-                    responseBody: _resBodyDetail.text,
-                    responseBodyTruncated: _resBodyDetail.truncated,
-                    responseBodyOriginalBytes: _resBodyDetail.originalBytes,
-                    statusCode: proxyRes.statusCode, statusMessage: proxyRes.statusMessage,
-                    method: req.method, url: source,
-                    inspection: inspectionStages.length > 0 ? {
-                        url: source,
-                        method: req.method,
-                        stages: inspectionStages,
-                        totalDuration: inspectionStages.reduce(function(sum, s) { return sum + s.duration }, 0),
-                    } : undefined,
-                }
-                appendProxyRecord(ctx, logData, detail)
+                    reqBody,
+                    resBody,
+                    clientIdentity,
+                    inspectionStages: routeDecision.meta?._inspectionStages || [],
+                    pluginResponseInterception,
+                    emitLegacyResponse: (entry) => pluginIntercept.emitLegacyResponseToPlugins(entry),
+                })
                 } catch (err) {
                     pluginIntercept.emitLegacyErrorToPlugins('onBeforeResponse', err)
                     logRuntimeError(`http:response-handler:${getErrorKey(err)}`, 'HTTP proxy response handling error:', getErrorMessage(err))
@@ -805,39 +789,24 @@ proxyServer.on('connect', async (req, socket, head) => {
                                     if (!intercepted) { res.writeHead(proxyRes.statusCode, cleanHeadersForH2(proxyRes.headers)); res.end(resBody) }
                                 } else { res.end() }
 
-                                const recordId = ctx.recordIdSeq++
-                                const logData = {
-                                    id: recordId, method: req.method, source, target,
-                                    time: new Date().toLocaleTimeString(), protocol: proxyRes.protocol,
-                                    statusCode: proxyRes.statusCode, duration: Date.now() - startTime,
-                                    ...requestClientIdentity,
-                                }
-                                if (!pluginResponseInterception) pluginIntercept.emitLegacyResponseToPlugins(logData)
-                                const responseEncoding = proxyRes.headers && proxyRes.headers['content-encoding']
-                                // 获取 inspection 信息
-                                const inspectionStages = routeDecision.meta?._inspectionStages || []
-                                const _detailBodyLimit = ctx.resolveDetailBodySizeBytes()
-                                const _reqBodyDetail = await safeBodyToDetailAsync(reqBody, _detailBodyLimit)
-                                const _resBodyDetail = await safeBodyToDetailAsync(resBody, _detailBodyLimit, responseEncoding)
-                                const detail = {
+                                await recordCompletedProxyResponse({
+                                    ctx,
+                                    method: req.method,
+                                    source,
+                                    target,
+                                    startTime,
+                                    protocol: proxyRes.protocol,
+                                    statusCode: proxyRes.statusCode,
+                                    statusMessage: proxyRes.statusMessage,
                                     requestHeaders: req.headers,
-                                    requestBody: _reqBodyDetail.text,
-                                    requestBodyTruncated: _reqBodyDetail.truncated,
-                                    requestBodyOriginalBytes: _reqBodyDetail.originalBytes,
                                     responseHeaders: proxyRes.headers,
-                                    responseBody: _resBodyDetail.text,
-                                    responseBodyTruncated: _resBodyDetail.truncated,
-                                    responseBodyOriginalBytes: _resBodyDetail.originalBytes,
-                                    statusCode: proxyRes.statusCode, statusMessage: proxyRes.statusMessage,
-                                    method: req.method, url: source,
-                                    inspection: inspectionStages.length > 0 ? {
-                                        url: source,
-                                        method: req.method,
-                                        stages: inspectionStages,
-                                        totalDuration: inspectionStages.reduce(function(sum, s) { return sum + s.duration }, 0),
-                                    } : undefined,
-                                }
-                                appendProxyRecord(ctx, logData, detail)
+                                    reqBody,
+                                    resBody,
+                                    clientIdentity: requestClientIdentity,
+                                    inspectionStages: routeDecision.meta?._inspectionStages || [],
+                                    pluginResponseInterception,
+                                    emitLegacyResponse: (entry) => pluginIntercept.emitLegacyResponseToPlugins(entry),
+                                })
                                 } catch (err) {
                                     pluginIntercept.emitLegacyErrorToPlugins('onBeforeResponse', err)
                                     logRuntimeError(`https:response-handler:${originHost}:${getErrorKey(err)}`, '[proxy] upstream response handling %s: %s', originHost + req.url, getErrorMessage(err))
@@ -925,7 +894,7 @@ proxyServer.on('connect', async (req, socket, head) => {
                         } catch (_) {}
 
                         const proxyWs = new WebSocket(targetUrl, ws.protocol || [], {
-                            rejectUnauthorized: false,
+                            rejectUnauthorized: shouldRejectUnauthorizedUpstream(),
                             headers: outHeaders
                         })
                         const OPEN = 1
@@ -1066,6 +1035,11 @@ proxyServer.on('upgrade', (req, socket, head) => {
     })
 
     if (req.url === '/ws' || req.url.startsWith('/ws?')) {
+        const originCheck = isAllowedControlPlaneRequest(req.headers, { publicUrl: remoteAccess.publicUrl })
+        if (!originCheck.allowed) {
+            socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
+            return
+        }
         const wsAuth = authorizeManagementRequest(socket.remoteAddress, req.headers, remoteAccess)
         if (wsAuth.allowed) {
             if (socket._epWsUpgradeHandled) return
