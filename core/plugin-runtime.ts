@@ -14,6 +14,12 @@ import {
     PluginStats,
     Logger
 } from './types';
+import {
+    createPermissionGuard,
+    parsePermissionMode,
+    type PermissionAuditSummary,
+    type PermissionGuard,
+} from './permission-guard';
 
 const DEFAULT_HOOK_TIMEOUT_MS = 10;
 
@@ -161,6 +167,7 @@ export class HookDispatcher {
     private pluginHookStats: Map<string, PluginStats>;
     private consecutiveFailures: Map<string, number>;
     private consecutiveTimeouts: Map<string, number>;
+    private permissionGuard: PermissionGuard;
 
     constructor(pluginManager: PluginManager, options: HookDispatcherOptions = {}) {
         this.pluginManager = pluginManager;
@@ -172,6 +179,10 @@ export class HookDispatcher {
         this.pluginHookStats = new Map();
         this.consecutiveFailures = new Map();
         this.consecutiveTimeouts = new Map();
+        this.permissionGuard = options.permissionGuard || createPermissionGuard({
+            mode: parsePermissionMode(process.env.MEDDLE_PLUGIN_PERMISSION_MODE),
+            logger: this.logger,
+        });
     }
 
     async dispatch(
@@ -199,9 +210,10 @@ export class HookDispatcher {
             
             const start = Date.now();
             const contextBefore = snapshotHookContext(hookContext);
+            const guardedContext = this._wrapHookContextForPlugin(plugin, hookName, hookContext);
             try {
                 await runWithTimeout(
-                    Promise.resolve(hookFn.call(plugin, hookContext)),
+                    Promise.resolve(hookFn.call(plugin, guardedContext)),
                     timeoutMs,
                     `${pluginId}.${hookName}`
                 );
@@ -261,6 +273,36 @@ export class HookDispatcher {
             };
         }
         return out;
+    }
+
+    getPermissionAuditSummary(): PermissionAuditSummary {
+        return this.permissionGuard.getSummary();
+    }
+
+    private _wrapHookContextForPlugin<T>(plugin: Plugin, hookName: string, hookContext: T): T {
+        if (!hookContext || typeof hookContext !== 'object') return hookContext;
+        const record = hookContext as Record<string, any>;
+        if (typeof record.setTarget !== 'function' && typeof record.respond !== 'function') {
+            return hookContext;
+        }
+        const guard = this.permissionGuard;
+        return new Proxy(record, {
+            get(target, prop, receiver) {
+                if (prop === 'setTarget' && typeof target.setTarget === 'function') {
+                    return (nextTarget: string) => {
+                        guard.assertPermission(plugin.manifest, 'proxy:write', 'hookContext.setTarget', hookName);
+                        return target.setTarget(nextTarget);
+                    };
+                }
+                if (prop === 'respond' && typeof target.respond === 'function') {
+                    return (response: any) => {
+                        guard.assertPermission(plugin.manifest, 'response:shortcircuit', 'hookContext.respond', hookName);
+                        return target.respond(response);
+                    };
+                }
+                return Reflect.get(target, prop, receiver);
+            },
+        }) as T;
     }
 
     private _getOrderedPluginsForHook(hookName: string): Plugin[] {

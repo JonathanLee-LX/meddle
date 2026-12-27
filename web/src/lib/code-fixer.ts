@@ -5,6 +5,7 @@
 
 import { validateContent } from './syntax-highlight'
 import { getAIConfig, isAIConfigValid, getActiveModel } from './ai-config-store'
+import { requestServerAICompletion } from './ai-complete-client'
 
 /**
  * 基于规则的简单修复
@@ -309,98 +310,6 @@ function detectCodeType(code: string): string {
 }
 
 /**
- * 使用OpenAI API修复代码
- */
-async function fixWithOpenAI(code: string, type: string, config: { provider: string; apiKey: string; baseUrl: string; model: string }): Promise<string> {
-  const systemPrompt = `You are a code fixing assistant. Fix syntax errors in ${type.toUpperCase()} code. Return only the fixed code without explanations or markdown formatting.`
-  const userPrompt = `Please fix the syntax errors in the following ${type.toUpperCase()} code. Return ONLY the fixed code without any explanations:
-
-${code}`
-  
-  const response = await fetch(config.baseUrl!, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${config.apiKey}`
-    },
-    body: JSON.stringify({
-      model: config.model,
-      messages: [
-        {
-          role: 'system',
-          content: systemPrompt
-        },
-        {
-          role: 'user',
-          content: userPrompt
-        }
-      ],
-      temperature: 0.3,
-      max_tokens: 2000
-    })
-  })
-  
-  if (!response.ok) {
-    const errorText = await response.text()
-    throw new Error(`OpenAI API错误 (${response.status}): ${errorText}`)
-  }
-  
-  const data = await response.json()
-  const fixed = data.choices?.[0]?.message?.content?.trim()
-  
-  if (!fixed) {
-    throw new Error('OpenAI返回了空结果')
-  }
-  
-  return cleanAIResponse(fixed)
-}
-
-/**
- * 使用Anthropic API修复代码
- */
-async function fixWithAnthropic(code: string, type: string, config: { provider: string; apiKey: string; baseUrl: string; model: string }): Promise<string> {
-  const systemPrompt = `You are a code fixing assistant. Fix syntax errors in ${type.toUpperCase()} code. Return only the fixed code without explanations or markdown formatting.`
-  const userPrompt = `Please fix the syntax errors in the following ${type.toUpperCase()} code. Return ONLY the fixed code without any explanations:
-
-${code}`
-  
-  const response = await fetch(config.baseUrl!, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': config.apiKey,
-      'anthropic-version': '2023-06-01'
-    },
-    body: JSON.stringify({
-      model: config.model,
-      max_tokens: 2000,
-      system: systemPrompt,
-      messages: [
-        {
-          role: 'user',
-          content: userPrompt
-        }
-      ],
-      temperature: 0.3
-    })
-  })
-  
-  if (!response.ok) {
-    const errorText = await response.text()
-    throw new Error(`Anthropic API错误 (${response.status}): ${errorText}`)
-  }
-  
-  const data = await response.json()
-  const fixed = data.content?.[0]?.text?.trim()
-  
-  if (!fixed) {
-    throw new Error('Anthropic返回了空结果')
-  }
-  
-  return cleanAIResponse(fixed)
-}
-
-/**
  * 清理AI响应,移除markdown代码块标记
  */
 function cleanAIResponse(text: string): string {
@@ -419,12 +328,26 @@ function cleanAIResponse(text: string): string {
 }
 
 /**
- * 使用AI修复代码(根据配置选择提供商)
+ * 使用后端代理调用 AI API 修复代码
  */
 async function fixWithAI(code: string, type: string, config: { provider: string; apiKey: string; baseUrl: string; model: string }): Promise<string> {
-  if (config.provider === 'anthropic') {
-    return fixWithAnthropic(code, type, config)
-  } else {
-    return fixWithOpenAI(code, type, config)
-  }
+  const systemPrompt = `You are a code fixing assistant. Fix syntax errors in ${type.toUpperCase()} code. Return only the fixed code without explanations or markdown formatting.`
+  const userPrompt = `Please fix the syntax errors in the following ${type.toUpperCase()} code. Return ONLY the fixed code without any explanations:
+
+${code}`
+
+  const fixed = await requestServerAICompletion({
+    aiConfig: {
+      provider: config.provider as 'openai' | 'anthropic',
+      apiKey: config.apiKey,
+      baseUrl: config.baseUrl,
+      model: config.model,
+    },
+    systemPrompt,
+    userPrompt,
+    temperature: 0.3,
+    maxTokens: 2000,
+  })
+
+  return cleanAIResponse(fixed)
 }

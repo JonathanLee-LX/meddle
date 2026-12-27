@@ -13,7 +13,7 @@ import type { ProxyContext, MockHandler, Plugin } from './types'
 export function createPluginBootstrapRunner(ctx: ProxyContext, mockHandler: MockHandler) {
     let loadedCustomPlugins: Plugin[] = []
     let builtinPluginIds = new Set<string>()
-    const contextFactory = createPluginContextFactory()
+    const contextFactory = createPluginContextFactory(console, ctx.permissionGuard)
 
     async function loadCustomPluginsInternal(customPluginsDir: string): Promise<Plugin[]> {
         let customPlugins: Plugin[] = []

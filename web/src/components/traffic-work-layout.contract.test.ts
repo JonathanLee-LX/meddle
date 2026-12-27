@@ -24,9 +24,10 @@ describe('traffic B layout contract (P2 / #89)', () => {
 
   it('uses dense virtualized rows for 1k+ scroll readiness', () => {
     const table = readSource('./log-table.tsx')
+    const metrics = readSource('../lib/log-table-metrics.ts')
     expect(table).toContain("from '@tanstack/react-virtual'")
     expect(table).toContain('useVirtualizer')
-    expect(table).toMatch(/LOG_ROW_HEIGHT\s*=\s*22/)
+    expect(metrics).toMatch(/LOG_ROW_HEIGHT\s*=\s*22/)
     expect(table).toContain('scaledLogRowHeight')
     expect(table).toContain('virtualizerRef.current.measure()')
     expect(table).toContain('min-w-[calc(960/14*1rem)]')

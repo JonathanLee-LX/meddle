@@ -9,6 +9,7 @@ import {
     rulesetReadonlyBody,
     RULESET_READONLY_STATUS,
 } from './ruleset-lock'
+import { maskSettingsSecrets, restoreMaskedSettingsSecrets } from './ai-secrets'
 
 /**
  * Issue #137: the settings endpoints must not become a side door around the
@@ -101,7 +102,8 @@ export function registerConfigRoutes(app: Application, ctx: ServerContext): void
         try {
             if (fs.existsSync(ctx.settingsPath)) {
                 const settingsData = fs.readFileSync(ctx.settingsPath, 'utf8')
-                res.write(settingsData)
+                const parsed = JSON.parse(settingsData) as unknown
+                res.write(JSON.stringify(maskSettingsSecrets(parsed)))
             } else {
                 res.write(JSON.stringify({
                     theme: 'system',
@@ -145,9 +147,12 @@ export function registerConfigRoutes(app: Application, ctx: ServerContext): void
     const replaceSettings = (req: Request, res: Response) => {
         res.setHeader('Content-Type', 'application/json')
         try {
-            const next = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? { ...req.body } : req.body
-            if (next && typeof next === 'object' && !Array.isArray(next)) {
-                guardRulesetLockFields(ctx, readCurrentSettings(ctx), next)
+            const rawNext = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? { ...req.body } : req.body
+            let next = rawNext
+            if (rawNext && typeof rawNext === 'object' && !Array.isArray(rawNext)) {
+                const current = readCurrentSettings(ctx)
+                next = restoreMaskedSettingsSecrets(rawNext, current)
+                guardRulesetLockFields(ctx, current, next)
             }
             writeSettingsAndApply(next)
             res.write(JSON.stringify({ status: 'success', message: '设置已保存' }))
@@ -174,10 +179,10 @@ export function registerConfigRoutes(app: Application, ctx: ServerContext): void
                 return
             }
             const current = readCurrentSettings(ctx)
-            const merged = { ...current, ...updates }
+            const merged = restoreMaskedSettingsSecrets({ ...current, ...updates }, current)
             guardRulesetLockFields(ctx, current, merged)
             writeSettingsAndApply(merged)
-            res.write(JSON.stringify({ status: 'success', message: '设置已保存', settings: merged }))
+            res.write(JSON.stringify({ status: 'success', message: '设置已保存', settings: maskSettingsSecrets(merged) }))
         } catch (error) {
             sendSettingsError(res, error)
         }

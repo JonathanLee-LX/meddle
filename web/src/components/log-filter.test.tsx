@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { LogFilter, resolveChipFade } from './log-filter'
+import { LogFilter } from './log-filter'
+import { resolveChipFade } from '@/lib/log-filter-fade'
 
 function renderFilter() {
   return render(

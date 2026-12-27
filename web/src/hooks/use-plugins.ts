@@ -45,7 +45,12 @@ export function usePlugins() {
 
   const startPlugin = useCallback(async (id: string) => {
     try {
-      await fetch(`/api/plugins/${id}/start`, { method: 'POST' })
+      const res = await fetch(`/api/plugins/${encodeURIComponent(id)}/start`, { method: 'POST' })
+      if (res.ok) {
+        setPlugins(prev => prev.map(p =>
+          p.id === id ? { ...p, state: 'running' } : p
+        ))
+      }
     } catch (err) {
       console.error('Failed to start plugin:', err)
     }
@@ -53,7 +58,12 @@ export function usePlugins() {
 
   const stopPlugin = useCallback(async (id: string) => {
     try {
-      await fetch(`/api/plugins/${id}/stop`, { method: 'POST' })
+      const res = await fetch(`/api/plugins/${encodeURIComponent(id)}/stop`, { method: 'POST' })
+      if (res.ok) {
+        setPlugins(prev => prev.map(p =>
+          p.id === id ? { ...p, state: 'disabled' } : p
+        ))
+      }
     } catch (err) {
       console.error('Failed to stop plugin:', err)
     }

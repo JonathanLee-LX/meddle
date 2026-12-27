@@ -13,6 +13,7 @@ import { TrafficHitBadge } from '@/components/traffic-hit-badge'
 import { getTrafficHitSummary } from '@/lib/traffic-hit'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { TRAFFIC_NARROW_MAX_WIDTH_PX } from '@/lib/traffic-split'
+import { scaledLogRowHeight } from '@/lib/log-table-metrics'
 
 type TimeSortOrder = 'asc' | 'desc'
 type LogLayout = 'full' | 'compact' | 'cards'
@@ -39,17 +40,6 @@ const COLUMN_LABEL: Record<ColumnId, string> = {
 const tableBadgeClassName = 'h-[calc(16/14*1rem)] px-[calc(4/14*1rem)] py-0 font-mono text-[calc(10/14*1rem)] leading-none'
 const headerCellClassName = 'flex h-7 shrink-0 items-center px-1.5 leading-none'
 const rowFocusClassName = 'outline-none focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50'
-/** Dense B-layout row height at 100% zoom (~20–22px → ~28–32 rows @ ~700px). */
-export const LOG_ROW_HEIGHT = 22
-/**
- * Two-line card at 100% zoom: method/status line plus a truncated URL line.
- * Scaled with the same zoom factor as the dense row so --app-scale stays in step.
- */
-export const LOG_CARD_ROW_HEIGHT = 52
-
-export function scaledLogRowHeight(zoom: number, cards = false) {
-  return (cards ? LOG_CARD_ROW_HEIGHT : LOG_ROW_HEIGHT) * zoom
-}
 
 interface LogTableProps {
   records: ProxyRecord[]

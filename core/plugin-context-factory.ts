@@ -10,15 +10,24 @@ import {
     Logger
 } from './types';
 import { resolveMeddleHome } from './meddle-home';
+import { createPermissionGuard, parsePermissionMode, type PermissionGuard } from './permission-guard';
 
-const meddleDir = resolveMeddleHome();
-const pluginsDir = path.resolve(meddleDir, 'plugins-data');
+function getPluginsDataDir(): string {
+    return path.resolve(resolveMeddleHome(), 'plugins-data');
+}
 
 // Ensure plugins-data directory exists
-function ensurePluginsDir(): void {
+function ensurePluginsDir(pluginsDir: string): void {
     if (!fs.existsSync(pluginsDir)) {
         fs.mkdirSync(pluginsDir, { recursive: true });
     }
+}
+
+function getDefaultGuard(baseLogger?: Logger): PermissionGuard {
+    return createPermissionGuard({
+        mode: parsePermissionMode(process.env.MEDDLE_PLUGIN_PERMISSION_MODE),
+        logger: baseLogger || console,
+    });
 }
 
 // Shared event bus instance (global for all plugins)
@@ -42,8 +51,10 @@ export function createPluginLogger(manifest: PluginManifest, baseLogger: Logger 
  * Create a plugin configuration API
  * Config is stored in ~/.meddle/plugins-data/{plugin-id}.json
  */
-export function createPluginConfigAPI(manifest: PluginManifest): PluginConfigAPI {
-    ensurePluginsDir();
+export function createPluginConfigAPI(manifest: PluginManifest, permissionGuard?: PermissionGuard): PluginConfigAPI {
+    const pluginsDir = getPluginsDataDir();
+    const guard = permissionGuard || getDefaultGuard();
+    ensurePluginsDir(pluginsDir);
     const configPath = path.resolve(pluginsDir, `${manifest.id}.json`);
     let config: Record<string, any> = {};
 
@@ -59,6 +70,7 @@ export function createPluginConfigAPI(manifest: PluginManifest): PluginConfigAPI
 
     const persist = (): void => {
         try {
+            ensurePluginsDir(pluginsDir);
             fs.writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf8');
         } catch (err: any) {
             console.error(`[${manifest.id}] Failed to persist config:`, err.message);
@@ -67,6 +79,7 @@ export function createPluginConfigAPI(manifest: PluginManifest): PluginConfigAPI
 
     return {
         get<T = unknown>(key: string, fallback?: T): T {
+            guard.assertPermission(manifest, 'config:read', 'context.config.get');
             const parts = key.split('.');
             let value: any = config;
             for (const part of parts) {
@@ -76,6 +89,7 @@ export function createPluginConfigAPI(manifest: PluginManifest): PluginConfigAPI
             return (value ?? fallback) as T;
         },
         set<T = unknown>(key: string, value: T): void {
+            guard.assertPermission(manifest, 'config:write', 'context.config.set');
             const parts = key.split('.');
             let obj: any = config;
             for (let i = 0; i < parts.length - 1; i++) {
@@ -95,8 +109,10 @@ export function createPluginConfigAPI(manifest: PluginManifest): PluginConfigAPI
  * Create a plugin private storage API
  * Store is stored in ~/.meddle/plugins-data/{plugin-id}.store.json
  */
-export function createPluginStoreAPI(manifest: PluginManifest): PluginStoreAPI {
-    ensurePluginsDir();
+export function createPluginStoreAPI(manifest: PluginManifest, permissionGuard?: PermissionGuard): PluginStoreAPI {
+    const pluginsDir = getPluginsDataDir();
+    const guard = permissionGuard || getDefaultGuard();
+    ensurePluginsDir(pluginsDir);
     const storePath = path.resolve(pluginsDir, `${manifest.id}.store.json`);
     let store: Record<string, any> = {};
 
@@ -112,6 +128,7 @@ export function createPluginStoreAPI(manifest: PluginManifest): PluginStoreAPI {
 
     const persist = (): void => {
         try {
+            ensurePluginsDir(pluginsDir);
             fs.writeFileSync(storePath, JSON.stringify(store, null, 2), 'utf8');
         } catch (err: any) {
             console.error(`[${manifest.id}] Failed to persist store:`, err.message);
@@ -120,17 +137,21 @@ export function createPluginStoreAPI(manifest: PluginManifest): PluginStoreAPI {
 
     return {
         get<T = unknown>(key: string): T | undefined {
+            guard.assertPermission(manifest, 'storage:read', 'context.store.get');
             return store[key] as T;
         },
         set<T = unknown>(key: string, value: T): void {
+            guard.assertPermission(manifest, 'storage:write', 'context.store.set');
             store[key] = value;
             persist();
         },
         delete(key: string): void {
+            guard.assertPermission(manifest, 'storage:write', 'context.store.delete');
             delete store[key];
             persist();
         },
         clear(): void {
+            guard.assertPermission(manifest, 'storage:write', 'context.store.clear');
             store = {};
             persist();
         },
@@ -163,12 +184,17 @@ export function createPluginEventBusAPI(): PluginEventBusAPI {
 /**
  * Create a complete PluginContext for a plugin
  */
-export function createPluginContext(manifest: PluginManifest, baseLogger?: Logger): PluginContext {
+export function createPluginContext(
+    manifest: PluginManifest,
+    baseLogger?: Logger,
+    permissionGuard?: PermissionGuard,
+): PluginContext {
+    const guard = permissionGuard || getDefaultGuard(baseLogger);
     return {
         manifest,
         log: createPluginLogger(manifest, baseLogger || console),
-        config: createPluginConfigAPI(manifest),
-        store: createPluginStoreAPI(manifest),
+        config: createPluginConfigAPI(manifest, guard),
+        store: createPluginStoreAPI(manifest, guard),
         eventBus: createPluginEventBusAPI(),
     };
 }
@@ -176,6 +202,10 @@ export function createPluginContext(manifest: PluginManifest, baseLogger?: Logge
 /**
  * Create a context factory function for use in bootstrapPlugins
  */
-export function createPluginContextFactory(baseLogger?: Logger): (manifest: PluginManifest) => PluginContext {
-    return (manifest: PluginManifest) => createPluginContext(manifest, baseLogger);
+export function createPluginContextFactory(
+    baseLogger?: Logger,
+    permissionGuard?: PermissionGuard,
+): (manifest: PluginManifest) => PluginContext {
+    const guard = permissionGuard || getDefaultGuard(baseLogger);
+    return (manifest: PluginManifest) => createPluginContext(manifest, baseLogger, guard);
 }

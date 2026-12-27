@@ -35,4 +35,35 @@ export function registerLogsRoutes(app: Application, ctx: ServerContext): void {
         }
         res.end()
     })
+
+    // API: /api/replay/:id - Replay a recorded request
+    app.post('/api/replay/:id', async (req: Request, res: Response) => {
+        res.setHeader('Content-Type', 'application/json')
+        res.setHeader('Cache-Control', 'no-store')
+        const rawId = String(req.params.id ?? '')
+        if (!/^\d+$/.test(rawId)) {
+            res.status(400).json({ error: '无效的请求记录 ID' })
+            return
+        }
+        const id = parseInt(rawId, 10)
+        if (typeof ctx.replayRequest !== 'function') {
+            res.status(501).json({ error: '当前实例未启用请求重放' })
+            return
+        }
+        try {
+            const result = await ctx.replayRequest(id)
+            res.status(200).json({
+                status: 'success',
+                recordId: result.recordId,
+                logData: result.logData,
+            })
+        } catch (err) {
+            const status = typeof (err as { status?: unknown })?.status === 'number'
+                ? (err as { status: number }).status
+                : 500
+            res.status(status).json({
+                error: err instanceof Error ? err.message : '重放请求失败',
+            })
+        }
+    })
 }

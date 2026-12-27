@@ -644,7 +644,13 @@ export function createMockHandler(ctx: ProxyContext): MockHandler {
         // directory watch was still being set up (ignoreInitial).
         const catchUp = (why: string) => {
             if (closed || !watcherState || watcherState.file !== mockFile) return
-            recheckTargetDir(why)
+            const nextTarget = resolveTarget()
+            if (nextTarget !== target) {
+                target = nextTarget
+                watchTargetDir()
+            } else {
+                recheckTargetDir(why)
+            }
             if (fileSig(mockFile) !== loadedSig) reload(why)
         }
         // Issue #125: the target directory may not exist yet (dangling link to a
@@ -767,6 +773,15 @@ export function createMockHandler(ctx: ProxyContext): MockHandler {
         watcher.on('unlinkDir', (p: string) => {
             if (closed || !targetDir) return
             if (path.resolve(p) === path.resolve(targetDir)) watchTargetDir(true)
+        })
+        // Issue #141: on macOS FSEvents, deleting a watched directory (or its
+        // parent) delivers raw 'root-changed'/'deleted' without emitting 'unlink'
+        // or 'unlinkDir'. Re-check target dir and file signature on destructive raw events.
+        watcher.on('raw', (ev: string) => {
+            if (closed || !targetDir) return
+            if (ev === 'root-changed' || ev === 'deleted' || ev === 'moved' || ev === 'renamed' || ev === 'rename') {
+                catchUp(`raw ${ev}`)
+            }
         })
         watcherState = {
             file: mockFile,

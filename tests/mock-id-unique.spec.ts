@@ -99,7 +99,7 @@ function runCli(args: string[], home: string, port: number): Promise<{ code: num
         child.stdout.on('data', (d) => { stdout += d.toString() })
         child.stderr.on('data', (d) => { stderr += d.toString() })
         child.on('error', reject)
-        child.on('exit', (code) => resolve({ code, stdout, stderr }))
+        child.on('close', (code) => resolve({ code, stdout, stderr }))
     })
 }
 

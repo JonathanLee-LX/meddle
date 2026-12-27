@@ -36,7 +36,7 @@ function runCli(
       try { child.kill('SIGTERM') } catch (_) { /* ignore */ }
       reject(new Error(`cli timed out: ${args.join(' ')}`))
     }, 12000)
-    child.on('exit', (code) => {
+    child.on('close', (code) => {
       clearTimeout(guard)
       if (createdHome) rmSync(home, { recursive: true, force: true })
       resolve({ code, stdout, stderr, home })

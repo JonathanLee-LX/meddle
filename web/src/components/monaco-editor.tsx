@@ -12,7 +12,7 @@ function useMonacoAppTheme() {
   const beforeMount = useCallback((monaco: Monaco) => {
     monacoRef.current = monaco
     applyMonacoTheme(monaco, resolvedTheme)
-  }, [accentColor, resolvedTheme])
+  }, [resolvedTheme])
 
   useEffect(() => {
     let cancelled = false

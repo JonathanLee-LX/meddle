@@ -172,11 +172,14 @@ export function useLogs(maxRecords: number = DEFAULT_MAX_LOG_RECORDS) {
   // Replay request
   const replayRequest = useCallback(async (id: number) => {
     const res = await fetch(`/api/replay/${id}`, { method: 'POST' })
-    const data = await res.json()
-    if (data.status === 'success') {
+    const contentType = res.headers.get('content-type') || ''
+    const data = contentType.includes('application/json')
+      ? await res.json().catch(() => null)
+      : null
+    if (res.ok && data?.status === 'success') {
       return data as { status: string; recordId: number; logData: ProxyRecord }
     }
-    throw new Error(data.error || '重放请求失败')
+    throw new Error(data?.error || `重放请求失败 (${res.status})`)
   }, [])
 
   return {

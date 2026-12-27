@@ -65,8 +65,7 @@ describe('useRules reorderRuleFiles', () => {
     const { result } = renderHook(() => useRules())
 
     await act(async () => {
-      // seed local state
-      result.current.ruleFiles.length
+      expect(result.current.ruleFiles).toEqual([])
     })
 
     // Manually seed by calling fetchRuleFiles first path through reorder's optimistic path

@@ -3,6 +3,7 @@ import type { Application, Request, Response } from 'express'
 import type { ServerContext } from '../index'
 import { createAgentTools, describeAgentTools } from './tools'
 import { completeConfirmationInHistory, runAgent } from './runtime'
+import { resolveServerAiConfig } from '../ai-secrets'
 import type { AgentChatMessage } from './model'
 import type { AgentAIConfig, AgentChatRequest, AgentPendingConfirmation } from './types'
 
@@ -34,13 +35,13 @@ function parseAIConfig(value: unknown): AgentAIConfig {
     }
 }
 
-function parseChatRequest(value: unknown): AgentChatRequest {
+function parseChatRequest(value: unknown, settingsPath: string): AgentChatRequest {
     const body = asObject(value)
     const message = typeof body.message === 'string' ? body.message.trim() : ''
     if (!message) {
         throw new Error('缺少消息内容')
     }
-    const aiConfig = parseAIConfig(body.aiConfig)
+    const aiConfig = resolveServerAiConfig(parseAIConfig(body.aiConfig), settingsPath)
     if (!aiConfig.enabled || !aiConfig.apiKey || !aiConfig.baseUrl || !aiConfig.model) {
         throw new Error('AI 配置不可用')
     }
@@ -81,7 +82,7 @@ export function registerAgentRoutes(app: Application, ctx: ServerContext): void 
 
     app.post('/api/agent/chat', async (req: Request, res: Response) => {
         try {
-            const chatRequest = parseChatRequest(req.body)
+            const chatRequest = parseChatRequest(req.body, ctx.settingsPath)
             const conversationId = getOrCreateConversationId(chatRequest)
             const history = conversations.get(conversationId)
             const result = await runAgent(chatRequest, tools, toolContext, (confirmation) => {
@@ -109,7 +110,7 @@ export function registerAgentRoutes(app: Application, ctx: ServerContext): void 
             'X-Accel-Buffering': 'no',
         })
         try {
-            const chatRequest = parseChatRequest(req.body)
+            const chatRequest = parseChatRequest(req.body, ctx.settingsPath)
             const conversationId = getOrCreateConversationId(chatRequest)
             const history = conversations.get(conversationId)
             writeSse(res, 'start', { status: 'running' })

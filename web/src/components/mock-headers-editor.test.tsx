@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { MockHeadersEditor, parseHeaderObject, serializeHeaderEntries } from './mock-headers-editor'
+import { MockHeadersEditor } from './mock-headers-editor'
+import { parseHeaderObject, serializeHeaderEntries } from '@/lib/mock-headers'
 
 vi.mock('./monaco-editor', () => ({
   MonacoEditor: ({

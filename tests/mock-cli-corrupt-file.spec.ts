@@ -86,7 +86,7 @@ function runCli(args: string[], home: string, port: number): Promise<{ code: num
             try { child.kill('SIGTERM') } catch { /* already gone */ }
             reject(new Error(`cli timed out: ${args.join(' ')}`))
         }, 12_000)
-        child.on('exit', (code) => {
+        child.on('close', (code) => {
             clearTimeout(guard)
             resolve({ code, stdout, stderr })
         })

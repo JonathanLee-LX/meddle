@@ -95,6 +95,17 @@ function createH2Session(origin: string, opts: http2.SecureClientSessionOptions)
     return sessionFactoryOverride ? sessionFactoryOverride(origin, opts) : http2.connect(origin, opts)
 }
 
+/**
+ * Upstream TLS certificate verification toggle.
+ * Defaults to `false` for backward compatibility with local/self-signed dev
+ * upstreams; set `MEDDLE_UPSTREAM_REJECT_UNAUTHORIZED=1` (or `true`) to enforce
+ * strict certificate validation on upstream HTTPS/H2/WSS connections.
+ */
+export function shouldRejectUnauthorizedUpstream(env: NodeJS.ProcessEnv = process.env): boolean {
+    const raw = (env.MEDDLE_UPSTREAM_REJECT_UNAUTHORIZED || '').trim().toLowerCase()
+    return raw === '1' || raw === 'true' || raw === 'yes' || raw === 'on'
+}
+
 function getOrCreateH2Session(origin: string, servername?: string): Promise<http2.ClientHttp2Session> {
     const poolKey = servername ? `${origin}#${servername}` : origin
     const cached = h2SessionPool.get(poolKey)
@@ -104,7 +115,9 @@ function getOrCreateH2Session(origin: string, servername?: string): Promise<http
     h2SessionPool.delete(poolKey)
 
     return new Promise((resolve, reject) => {
-        const connectOpts: http2.SecureClientSessionOptions = { rejectUnauthorized: false }
+        const connectOpts: http2.SecureClientSessionOptions = {
+            rejectUnauthorized: shouldRejectUnauthorizedUpstream(),
+        }
         if (servername) connectOpts.servername = servername
         const session = createH2Session(origin, connectOpts)
 
@@ -223,7 +236,7 @@ function proxyViaH1(target: string, method: string, headers: Record<string, any>
     if (!h1Headers.host && !h1Headers.Host) h1Headers.host = originalHost
 
     return new Promise((resolve, reject) => {
-        const proxyReq = requestFn(target, { method, headers: h1Headers, rejectUnauthorized: false } as any, (proxyRes: http.IncomingMessage) => {
+        const proxyReq = requestFn(target, { method, headers: h1Headers, rejectUnauthorized: shouldRejectUnauthorizedUpstream() } as any, (proxyRes: http.IncomingMessage) => {
             resolve({
                 statusCode: proxyRes.statusCode!,
                 statusMessage: proxyRes.statusMessage || '',

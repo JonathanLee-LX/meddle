@@ -2,6 +2,7 @@ import { Application, Request, Response } from 'express'
 import * as fs from 'fs'
 import * as path from 'path'
 import { ServerContext } from './index'
+import { resolveServerAiConfig } from './ai-secrets'
 import { getPluginSource } from '../core/plugin-source'
 
 type TestPlugin = {
@@ -115,6 +116,38 @@ export function selectTestPluginsForHook(
     )
 }
 
+/** Decode a route param safely; returns null on malformed percent-encoding. */
+function safeDecodeParam(raw: string): string | null {
+    try {
+        return decodeURIComponent(raw)
+    } catch {
+        return null
+    }
+}
+
+/**
+ * Resolve a custom plugin filename strictly inside `pluginsDir`.
+ * Rejects path traversal, separators, null bytes, dot names, and non-.js/.ts files.
+ */
+export function resolveSafePluginPath(pluginsDir: string, rawFilename: unknown): string | null {
+    if (typeof rawFilename !== 'string') return null
+    const filename = rawFilename.trim()
+    if (!filename) return null
+    if (filename.includes('\0') || filename.includes('/') || filename.includes('\\')) return null
+    if (filename === '.' || filename === '..') return null
+    if (path.basename(filename) !== filename) return null
+    const ext = path.extname(filename).toLowerCase()
+    if (ext !== '.js' && ext !== '.ts') return null
+
+    const root = path.resolve(pluginsDir)
+    const resolved = path.resolve(root, filename)
+    const rel = path.relative(root, resolved)
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || rel.includes(path.sep)) {
+        return null
+    }
+    return resolved
+}
+
 export function registerPluginsRoutes(app: Application, ctx: ServerContext): void {
     const meddleDir = ctx.meddleDir
 
@@ -130,7 +163,6 @@ export function registerPluginsRoutes(app: Application, ctx: ServerContext): voi
                 'Content-Type': 'text/event-stream',
                 'Cache-Control': 'no-cache',
                 'Connection': 'keep-alive',
-                'Access-Control-Allow-Origin': '*'
             })
 
             // 发送初始事件
@@ -142,7 +174,7 @@ export function registerPluginsRoutes(app: Application, ctx: ServerContext): voi
             // 生成插件，实时发送chunk
             const result = await generatePluginStream(
                 data.requirement,
-                data.aiConfig,
+                resolveServerAiConfig(data.aiConfig, ctx.settingsPath),
                 (chunk: string) => {
                     accumulatedCode += chunk
                     res.write('event: chunk\n')
@@ -168,7 +200,7 @@ export function registerPluginsRoutes(app: Application, ctx: ServerContext): voi
             const data = req.body
             // eslint-disable-next-line @typescript-eslint/no-var-requires
             const { generatePlugin } = require('../core/plugin-generator')
-            const result = await generatePlugin(data.requirement, data.aiConfig)
+            const result = await generatePlugin(data.requirement, resolveServerAiConfig(data.aiConfig, ctx.settingsPath))
             res.write(JSON.stringify({ status: 'success', plugin: result }))
         } catch (error) {
             res.statusCode = 500
@@ -182,17 +214,30 @@ export function registerPluginsRoutes(app: Application, ctx: ServerContext): voi
         res.setHeader('Content-Type', 'application/json')
         try {
             const data = req.body
+            if (!data || typeof data !== 'object' || Array.isArray(data) || typeof data.filename !== 'string' || typeof data.code !== 'string') {
+                res.statusCode = 400
+                res.write(JSON.stringify({ error: '缺少有效的 filename 或 code 字段' }))
+                res.end()
+                return
+            }
+
             const pluginsDir = path.resolve(meddleDir, 'plugins')
+            const filePath = resolveSafePluginPath(pluginsDir, data.filename)
+            if (!filePath) {
+                res.statusCode = 403
+                res.write(JSON.stringify({ error: '非法的文件路径' }))
+                res.end()
+                return
+            }
 
             // 创建 plugins 目录
             if (!fs.existsSync(pluginsDir)) {
                 fs.mkdirSync(pluginsDir, { recursive: true })
             }
 
-            const filePath = path.resolve(pluginsDir, data.filename)
             fs.writeFileSync(filePath, data.code, 'utf8')
 
-            console.log(`已保存插件: ${data.filename}`)
+            console.log(`已保存插件: ${path.basename(filePath)}`)
 
             res.write(JSON.stringify({
                 status: 'success',
@@ -257,11 +302,15 @@ export function registerPluginsRoutes(app: Application, ctx: ServerContext): voi
     // API: 读取插件源码
     app.get('/api/plugins/custom/:filename/code', (req: Request, res: Response) => {
         try {
-            const filename = decodeURIComponent(req.params.filename as string)
+            const filename = safeDecodeParam(req.params.filename as string)
+            if (filename === null) {
+                res.status(400).json({ error: '非法的文件名编码' })
+                return
+            }
             const pluginsDir = path.resolve(meddleDir, 'plugins')
-            const filePath = path.resolve(pluginsDir, filename)
+            const filePath = resolveSafePluginPath(pluginsDir, filename)
 
-            if (!filePath.startsWith(pluginsDir)) {
+            if (!filePath) {
                 res.status(403).json({ error: '非法的文件路径' })
                 return
             }
@@ -272,7 +321,7 @@ export function registerPluginsRoutes(app: Application, ctx: ServerContext): voi
             }
 
             const code = fs.readFileSync(filePath, 'utf8')
-            res.json({ filename, code })
+            res.json({ filename: path.basename(filePath), code })
         } catch (error) {
             res.status(500).json({ error: (error as Error).message })
         }
@@ -281,11 +330,15 @@ export function registerPluginsRoutes(app: Application, ctx: ServerContext): voi
     // API: 更新插件源码
     app.put('/api/plugins/custom/:filename/code', (req: Request, res: Response) => {
         try {
-            const filename = decodeURIComponent(req.params.filename as string)
+            const filename = safeDecodeParam(req.params.filename as string)
+            if (filename === null) {
+                res.status(400).json({ error: '非法的文件名编码' })
+                return
+            }
             const pluginsDir = path.resolve(meddleDir, 'plugins')
-            const filePath = path.resolve(pluginsDir, filename)
+            const filePath = resolveSafePluginPath(pluginsDir, filename)
 
-            if (!filePath.startsWith(pluginsDir)) {
+            if (!filePath) {
                 res.status(403).json({ error: '非法的文件路径' })
                 return
             }
@@ -295,14 +348,14 @@ export function registerPluginsRoutes(app: Application, ctx: ServerContext): voi
                 return
             }
 
-            const { code } = req.body
+            const { code } = req.body || {}
             if (typeof code !== 'string') {
                 res.status(400).json({ error: '缺少 code 字段' })
                 return
             }
 
             fs.writeFileSync(filePath, code, 'utf8')
-            console.log(`已更新插件代码: ${filename}`)
+            console.log(`已更新插件代码: ${path.basename(filePath)}`)
             res.json({ status: 'success', message: '插件代码已保存' })
         } catch (error) {
             res.status(500).json({ error: (error as Error).message })
@@ -313,12 +366,18 @@ export function registerPluginsRoutes(app: Application, ctx: ServerContext): voi
     app.delete('/api/plugins/custom/:filename', (req: Request, res: Response) => {
         res.setHeader('Content-Type', 'application/json')
         try {
-            const filename = decodeURIComponent(req.params.filename as string)
+            const filename = safeDecodeParam(req.params.filename as string)
+            if (filename === null) {
+                res.statusCode = 400
+                res.write(JSON.stringify({ error: '非法的文件名编码' }))
+                res.end()
+                return
+            }
             const pluginsDir = path.resolve(meddleDir, 'plugins')
-            const filePath = path.resolve(pluginsDir, filename)
+            const filePath = resolveSafePluginPath(pluginsDir, filename)
 
             // 安全检查：确保文件在 plugins 目录内
-            if (!filePath.startsWith(pluginsDir)) {
+            if (!filePath) {
                 res.statusCode = 403
                 res.write(JSON.stringify({ error: '非法的文件路径' }))
                 res.end()
@@ -329,8 +388,8 @@ export function registerPluginsRoutes(app: Application, ctx: ServerContext): voi
                 fs.unlinkSync(filePath)
 
                 // 同时删除编译后的.js文件
-                if (filename.endsWith('.ts')) {
-                    const jsPath = filePath.replace(/\.ts$/, '.js')
+                if (filePath.toLowerCase().endsWith('.ts')) {
+                    const jsPath = filePath.replace(/\.ts$/i, '.js')
                     if (fs.existsSync(jsPath)) {
                         fs.unlinkSync(jsPath)
                     }
@@ -403,7 +462,7 @@ export function registerPluginsRoutes(app: Application, ctx: ServerContext): voi
                 data.originalCode,
                 data.testError,
                 data.requirement,
-                data.aiConfig
+                resolveServerAiConfig(data.aiConfig, ctx.settingsPath)
             )
             res.write(JSON.stringify({ status: 'success', fixedCode }))
         } catch (error) {
@@ -424,7 +483,6 @@ export function registerPluginsRoutes(app: Application, ctx: ServerContext): voi
                 'Content-Type': 'text/event-stream',
                 'Cache-Control': 'no-cache',
                 'Connection': 'keep-alive',
-                'Access-Control-Allow-Origin': '*'
             })
 
             res.write('event: start\n')
@@ -435,7 +493,7 @@ export function registerPluginsRoutes(app: Application, ctx: ServerContext): voi
                 data.originalCode,
                 data.testError,
                 data.requirement,
-                data.aiConfig,
+                resolveServerAiConfig(data.aiConfig, ctx.settingsPath),
                 (chunk: string) => {
                     accumulatedCode += chunk
                     res.write('event: chunk\n')
@@ -463,7 +521,6 @@ export function registerPluginsRoutes(app: Application, ctx: ServerContext): voi
                 'Content-Type': 'text/event-stream',
                 'Cache-Control': 'no-cache',
                 'Connection': 'keep-alive',
-                'Access-Control-Allow-Origin': '*'
             })
 
             res.write('event: start\n')
@@ -474,7 +531,7 @@ export function registerPluginsRoutes(app: Application, ctx: ServerContext): voi
                 data.originalCode,
                 data.instruction,
                 data.requirement,
-                data.aiConfig,
+                resolveServerAiConfig(data.aiConfig, ctx.settingsPath),
                 (chunk: string) => {
                     accumulatedCode += chunk
                     res.write('event: chunk\n')
@@ -815,10 +872,38 @@ export function registerPluginsRoutes(app: Application, ctx: ServerContext): voi
     // API: 启用/禁用单个插件
     app.put('/api/plugins/:id/toggle', (req: Request, res: Response) => {
         const pluginId = String(req.params.id)
-        const { enabled } = req.body
+        const { enabled } = req.body || {}
 
         try {
             res.json(setPluginEnabled(ctx, pluginId, Boolean(enabled)))
+        } catch (error) {
+            if ((error as Error).message === '插件不存在') {
+                res.status(404).json({ error: '插件不存在' })
+                return
+            }
+            res.status(500).json({ error: (error as Error).message })
+        }
+    })
+
+    // API: 启动单个插件
+    app.post('/api/plugins/:id/start', (req: Request, res: Response) => {
+        const pluginId = String(req.params.id)
+        try {
+            res.json(setPluginEnabled(ctx, pluginId, true))
+        } catch (error) {
+            if ((error as Error).message === '插件不存在') {
+                res.status(404).json({ error: '插件不存在' })
+                return
+            }
+            res.status(500).json({ error: (error as Error).message })
+        }
+    })
+
+    // API: 停止单个插件
+    app.post('/api/plugins/:id/stop', (req: Request, res: Response) => {
+        const pluginId = String(req.params.id)
+        try {
+            res.json(setPluginEnabled(ctx, pluginId, false))
         } catch (error) {
             if ((error as Error).message === '插件不存在') {
                 res.status(404).json({ error: '插件不存在' })
@@ -908,6 +993,9 @@ export function registerPluginsRoutes(app: Application, ctx: ServerContext): voi
         res.write(JSON.stringify({
             mode: ctx.requestPipeline.mode,
             ...health,
+            permissionAudit: ctx.hookDispatcher.getPermissionAuditSummary
+                ? ctx.hookDispatcher.getPermissionAuditSummary()
+                : null,
         }))
         res.end()
     })
